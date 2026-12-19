@@ -2,6 +2,7 @@ import asyncio
 import logging
 import random
 import time
+from datetime import datetime
 from typing import List, Optional
 
 import aiohttp
@@ -198,8 +199,20 @@ class DSBumper(commands.Cog):
             if conf["token"] and conf["channels"]:
                 report = await self.bump_all()
                 log.info(report.replace("\n", " | "))
-            # piccolo scarto casuale per non essere sempre al secondo esatto
-            await asyncio.sleep(conf["interval"] * 60 + random.randint(5, 45))
+            await asyncio.sleep(self._seconds_to_next_slot(conf["interval"]))
+
+    @staticmethod
+    def _seconds_to_next_slot(interval_min: int) -> float:
+        """Secondi fino al prossimo orario 'tondo' multiplo dell'intervallo,
+        contato dalla mezzanotte locale (es. 30 → :00 e :30, 60 → ogni ora piena)."""
+        now = datetime.now().astimezone()
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        elapsed = (now - midnight).total_seconds()
+        step = interval_min * 60
+        wait = step - (elapsed % step)
+        if wait < 5:  # troppo vicino: salta allo slot successivo
+            wait += step
+        return wait
 
     # ---------------------------------------------------------- HTTP ---
 
@@ -331,6 +344,9 @@ class DSBumper(commands.Cog):
         e.add_field(name="Token", value=f"`{_mask(c['token'])}`")
         e.add_field(name="Intervallo", value=f"{c['interval']} min")
         e.add_field(name="Comando", value=f"`{c['command_id']}`")
+        if running:
+            nxt = int(time.time() + self._seconds_to_next_slot(c["interval"]))
+            e.add_field(name="Prossimo bump", value=f"<t:{nxt}:t>")
         e.add_field(name="Canali", value=", ".join(f"<#{x}>" for x in c["channels"]) or "nessuno", inline=False)
         if c["last_run"]:
             e.add_field(name="Ultimo bump", value=f"<t:{c['last_run']}:R>\n{c['last_report'] or ''}"[:1024], inline=False)
