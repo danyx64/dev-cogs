@@ -56,7 +56,7 @@ class SetupModal(discord.ui.Modal, title="Configura DS Bumper"):
             max_length=400,
         )
         self.command_id = discord.ui.TextInput(
-            label="ID del comando slash",
+            label="ID del comando (o nome, es. bump)",
             default=current["command_id"] or DISBOARD_BUMP_ID,
             max_length=25,
         )
@@ -80,8 +80,8 @@ class SetupModal(discord.ui.Modal, title="Configura DS Bumper"):
             interval = 0
         if not channels or not all(c.isdigit() for c in channels):
             return await interaction.response.send_message("ID canali non validi.", ephemeral=True)
-        if not cmd_id.isdigit():
-            return await interaction.response.send_message("ID comando non valido.", ephemeral=True)
+        if not cmd_id:
+            return await interaction.response.send_message("ID comando mancante.", ephemeral=True)
         if interval < 1:
             return await interaction.response.send_message("L'intervallo deve essere almeno 1 minuto.", ephemeral=True)
 
@@ -239,9 +239,15 @@ class DSBumper(commands.Cog):
             else f"/channels/{channel['id']}/application-command-index"
         )
         data = await self._get(token, path)
-        for cmd in data.get("application_commands", []):
-            if str(cmd.get("id")) == command_id:
+        cmds = data.get("application_commands", [])
+        for cmd in cmds:
+            if str(cmd.get("id")) == command_id or cmd.get("name") == command_id.lstrip("/"):
                 return cmd
+        # ripiego: se l'ID e' quello di Disboard ma non corrisponde, cerca /bump di Disboard per nome
+        if command_id == DISBOARD_BUMP_ID:
+            for cmd in cmds:
+                if str(cmd.get("application_id")) == DISBOARD_APP_ID and cmd.get("name") == "bump":
+                    return cmd
         raise BumpError(f"comando {command_id} non trovato in quel server")
 
     async def bump_channel(self, token: str, channel_id: str, command_id: str):
