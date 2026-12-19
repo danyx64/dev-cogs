@@ -65,7 +65,13 @@ class SetupModal(discord.ui.Modal, title="Configura DS Bumper"):
             default=str(current["interval"]),
             max_length=5,
         )
-        for item in (self.token, self.channels, self.command_id, self.interval):
+        self.attempts = discord.ui.TextInput(
+            label="Tentativi: minuti prima, minuti dopo",
+            default=f"{current['before']}, {current['after']}",
+            placeholder="2, 2",
+            max_length=7,
+        )
+        for item in (self.token, self.channels, self.command_id, self.interval, self.attempts):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -84,6 +90,16 @@ class SetupModal(discord.ui.Modal, title="Configura DS Bumper"):
             return await interaction.response.send_message("ID comando mancante.", ephemeral=True)
         if interval < 1:
             return await interaction.response.send_message("L'intervallo deve essere almeno 1 minuto.", ephemeral=True)
+        try:
+            before, after = (int(x) for x in str(self.attempts.value).replace(",", " ").split())
+        except ValueError:
+            return await interaction.response.send_message(
+                "Tentativi: scrivi due numeri, minuti prima e minuti dopo (es. `2, 2`).", ephemeral=True
+            )
+        if before < 0 or after < 0 or before + after >= interval:
+            return await interaction.response.send_message(
+                "Tentativi non validi: prima + dopo deve restare sotto l'intervallo.", ephemeral=True
+            )
 
         conf = self.cog.config
         new_token = str(self.token.value).strip().strip('"')
@@ -92,11 +108,13 @@ class SetupModal(discord.ui.Modal, title="Configura DS Bumper"):
         await conf.channels.set(channels)
         await conf.command_id.set(cmd_id)
         await conf.interval.set(interval)
+        await conf.before.set(before)
+        await conf.after.set(after)
         self.cog.restart_loop()
 
         await interaction.response.send_message(
             f"Salvato. Token: `{_mask(await conf.token())}` · canali: {len(channels)} · "
-            f"comando: `{cmd_id}` · ogni {interval} min.",
+            f"comando: `{cmd_id}` · ogni {interval} min, tentativi da −{before} a +{after} min.",
             ephemeral=True,
         )
 
@@ -149,7 +167,7 @@ class DSBumper(commands.Cog):
     """Port di DS Bumper: invia un comando slash (es. /bump di Disboard) da un account utente a intervalli regolari."""
 
     __author__ = "danyx64"
-    __version__ = "1.0.0"
+    __version__ = "1.1.0"
 
     def __init__(self, bot: Red):
         self.bot = bot
@@ -160,11 +178,14 @@ class DSBumper(commands.Cog):
             channels=[],
             command_id=DISBOARD_BUMP_ID,
             interval=30,
+            before=2,
+            after=2,
             last_run=None,
             last_report=None,
         )
         self._session: Optional[aiohttp.ClientSession] = None
         self._task: Optional[asyncio.Task] = None
+        self._first_pending = True
 
     async def red_delete_data_for_user(self, **kwargs):
         return
@@ -188,31 +209,51 @@ class DSBumper(commands.Cog):
 
     def restart_loop(self):
         self.stop_loop()
+        self._first_pending = True
         self._task = asyncio.create_task(self._runner())
 
     async def _runner(self):
+        """Non bumpa mai appena parte: il primo tentativo e' sempre all'orario
+        spaccato (es. :00 o :30). Da li' in poi, attorno a ogni orario spaccato
+        fa un tentativo al minuto, da `before` minuti prima a `after` minuti dopo
+        (es. 20:28, 20:29, 20:30, 20:31, 20:32), nel caso Disboard sia in ritardo."""
         await self.bot.wait_until_red_ready()
         while True:
             conf = await self.config.all()
             if not conf["enabled"]:
                 return
+            await asyncio.sleep(self._seconds_to_next_attempt(conf, self._first_pending))
+            conf = await self.config.all()
+            if not conf["enabled"]:
+                return
+            self._first_pending = False
             if conf["token"] and conf["channels"]:
                 report = await self.bump_all()
                 log.info(report.replace("\n", " | "))
-            await asyncio.sleep(self._seconds_to_next_slot(conf["interval"]))
 
-    @staticmethod
-    def _seconds_to_next_slot(interval_min: int) -> float:
-        """Secondi fino al prossimo orario 'tondo' multiplo dell'intervallo,
-        contato dalla mezzanotte locale (es. 30 → :00 e :30, 60 → ogni ora piena)."""
+    def _seconds_to_next_attempt(self, conf: dict, sharp_only: bool) -> float:
         now = datetime.now().astimezone()
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        elapsed = (now - midnight).total_seconds()
+        return self._wait_seconds(
+            (now - midnight).total_seconds(), conf["interval"], conf["before"], conf["after"], sharp_only
+        )
+
+    @staticmethod
+    def _wait_seconds(elapsed: float, interval_min: int, before: int, after: int, sharp_only: bool = False) -> float:
+        """Secondi fino al prossimo tentativo. Gli orari spaccati sono i multipli
+        dell'intervallo contati dalla mezzanotte locale (30 → :00 e :30, 60 → ogni
+        ora piena); i tentativi cadono a ±N minuti da ciascuno. Con `sharp_only`
+        conta solo l'orario spaccato esatto."""
         step = interval_min * 60
-        wait = step - (elapsed % step)
-        if wait < 5:  # troppo vicino: salta allo slot successivo
-            wait += step
-        return wait
+        offsets = [0] if sharp_only else [k * 60 for k in range(-before, after + 1)]
+        base = (elapsed // step) * step
+        waits = [
+            slot + off - elapsed
+            for slot in (base, base + step, base + 2 * step)
+            for off in offsets
+            if slot + off - elapsed >= 2  # troppo vicino: passa al tentativo successivo
+        ]
+        return min(waits)
 
     # ---------------------------------------------------------- HTTP ---
 
@@ -348,11 +389,11 @@ class DSBumper(commands.Cog):
         e = discord.Embed(title="DS Bumper", color=discord.Color.green() if running else discord.Color.red())
         e.add_field(name="Stato", value="attivo" if running else "fermo")
         e.add_field(name="Token", value=f"`{_mask(c['token'])}`")
-        e.add_field(name="Intervallo", value=f"{c['interval']} min")
+        e.add_field(name="Intervallo", value=f"{c['interval']} min (da −{c['before']} a +{c['after']} min)")
         e.add_field(name="Comando", value=f"`{c['command_id']}`")
         if running:
-            nxt = int(time.time() + self._seconds_to_next_slot(c["interval"]))
-            e.add_field(name="Prossimo bump", value=f"<t:{nxt}:t>")
+            nxt = int(time.time() + self._seconds_to_next_attempt(c, self._first_pending))
+            e.add_field(name="Prossimo tentativo", value=f"<t:{nxt}:t>")
         e.add_field(name="Canali", value=", ".join(f"<#{x}>" for x in c["channels"]) or "nessuno", inline=False)
         if c["last_run"]:
             e.add_field(name="Ultimo bump", value=f"<t:{c['last_run']}:R>\n{c['last_report'] or ''}"[:1024], inline=False)
