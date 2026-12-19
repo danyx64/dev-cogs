@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -373,5 +374,20 @@ async def setup(bot):
     cog.cog_load = safe_cog_load
     await bot.add_cog(cog, override=True)
     await bot.enable_app_command("voice")
-    await bot.tree.red_check_enabled()
-    await bot.tree.sync()
+    # NON sincronizzare qui: all'avvio Red carica i cog uno alla volta e una
+    # sync fatta adesso sovrascrive su Discord la lista globale con i soli cog
+    # caricati finora, cancellando gli slash di tutti quelli che vengono dopo.
+    # Si sincronizza una volta sola, quando Red ha finito di caricare tutto.
+    cog._sync_task = asyncio.create_task(_sync_when_ready(bot))
+
+
+async def _sync_when_ready(bot):
+    try:
+        await bot.wait_until_red_ready()
+        await bot.tree.red_check_enabled()
+        synced = await bot.tree.sync()
+        log.info("Slash sincronizzati dopo l'avvio: %s comandi.", len(synced))
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Sincronizzazione degli slash fallita")
