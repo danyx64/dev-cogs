@@ -1,0 +1,10 @@
+{
+  "author": ["danyx64"],
+  "description": "Port Python di DS Bumper: esegue un comando slash (es. /bump di Disboard) da un account utente a intervalli regolari. Configurazione tramite modal, solo owner.",
+  "short": "Bump automatico da account utente",
+  "install_msg": "DSBumper installato. Usa `[p]dsbumper` per aprire il pannello. Attenzione: usare un account utente in automatico viola i ToS di Discord.",
+  "requirements": [],
+  "tags": ["bump", "disboard", "selfbot"],
+  "type": "COG",
+  "end_user_data_statement": "Questo cog salva solo un token e la configurazione globale impostati dall'owner del bot."
+}
