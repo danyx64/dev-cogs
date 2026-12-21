@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -6,6 +7,9 @@ import discord
 from discord import app_commands
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+
+
+log = logging.getLogger("red.danyx64.tempvoice")
 
 
 class RenameModal(discord.ui.Modal, title="Rinomina vocale"):
@@ -124,15 +128,19 @@ class TempVoicePanel(discord.ui.View):
         room = await self.owned(interaction)
         if room is None:
             return
-        await interaction.response.send_message("Vocale eliminata.", ephemeral=True)
-        await self.cog.delete_room(room)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        if await self.cog.delete_room(room):
+            message = "Vocale eliminata."
+        else:
+            message = "Non sono riuscito a eliminare la vocale. Riprova o chiedi a un amministratore di verificare i permessi del bot."
+        await interaction.edit_original_response(content=message)
 
 
 class TempVoice(commands.Cog):
     """TempVoice join-to-create con slash /voice e pannello persistente."""
 
     __author__ = "danyx64"
-    __version__ = "1.0.0"
+    __version__ = "1.0.1"
 
     voice = app_commands.Group(name="voice", description="Gestisci i canali vocali temporanei")
 
@@ -311,12 +319,18 @@ class TempVoice(commands.Cog):
         await self.save_room_info(room, info)
         await interaction.response.send_message("Hai rivendicato la proprietà della vocale.", ephemeral=True)
 
-    async def delete_room(self, room: discord.VoiceChannel):
-        await self.delete_room_info(room)
+    async def delete_room(self, room: discord.VoiceChannel) -> bool:
         try:
             await room.delete(reason="TempVoice empty/deleted")
-        except discord.HTTPException:
+        except discord.NotFound:
+            # The channel is already gone; remove its stale entry.
             pass
+        except discord.HTTPException as exc:
+            log.warning("Eliminazione vocale %s non riuscita (HTTP %s)", room.id, exc.status)
+            return False
+
+        await self.delete_room_info(room)
+        return True
 
     def format_name(self, template: str, member: discord.Member):
         values = {
