@@ -6,6 +6,7 @@ from typing import Dict, Optional
 import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 SAME_USER_MESSAGE = "Non puoi contare da solo."
@@ -153,7 +154,7 @@ class Counting(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @counting.command(name="setup")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counting_setup(
         self,
         ctx: commands.Context,
@@ -183,7 +184,7 @@ class Counting(commands.Cog):
         )
 
     @counting.command(name="on", aliases=["enable", "attiva"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counting_on(self, ctx: commands.Context):
         channel_id = await self.config.guild(ctx.guild).channel_id()
         channel = ctx.guild.get_channel(channel_id or 0)
@@ -193,13 +194,13 @@ class Counting(commands.Cog):
         await ctx.send("✅ Counting attivato.")
 
     @counting.command(name="off", aliases=["disable", "disattiva"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counting_off(self, ctx: commands.Context):
         await self.config.guild(ctx.guild).enabled.set(False)
         await ctx.send("⏸️ Counting disattivato. Il numero corrente viene conservato.")
 
     @counting.command(name="setcount", aliases=["set", "numero"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counting_setcount(self, ctx: commands.Context, numero: int):
         """Imposta manualmente il numero corrente senza creare messaggi."""
         if numero < 0:
@@ -210,7 +211,7 @@ class Counting(commands.Cog):
         await ctx.send(f"✅ Numero corrente impostato a **{numero}**. Prossimo: **{numero + 1}**.")
 
     @counting.command(name="reaction", aliases=["reazione"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counting_reaction(self, ctx: commands.Context, emoji: str = "✅"):
         """Imposta la reazione aggiunta ai conteggi corretti."""
         emoji = emoji.strip()

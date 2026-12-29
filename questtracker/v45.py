@@ -5,6 +5,7 @@ import discord
 from redbot.core import commands
 
 from .v44 import QuestTracker as BaseQuestTracker
+from .admin_check import admin_only
 
 
 DEFAULT_MESSAGE_TEMPLATE = "{role} {link}"
@@ -99,7 +100,7 @@ class QuestTracker(BaseQuestTracker):
         await channel.send(**kwargs)
 
     @BaseQuestTracker.quest.command(name="messaggio", aliases=["message", "testo"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_message(self, ctx: commands.Context, *, testo: Optional[str] = None):
         """Visualizza o modifica il testo inviato quando viene trovata una Quest."""
         conf = self.config.guild(ctx.guild)

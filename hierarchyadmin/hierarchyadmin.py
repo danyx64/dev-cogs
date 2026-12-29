@@ -3,6 +3,7 @@ from typing import Optional
 import discord
 from redbot.core import commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 TRUE_VALUES = {"true", "on", "yes", "1", "enable", "enabled", "si", "sì"}
@@ -81,6 +82,7 @@ class HierarchyAdmin(commands.Cog):
             and not author.guild_permissions.administrator
             and not role.is_default()
             and role >= author.top_role
+            and not await self.bot.is_owner(author)
         ):
             await ctx.send("Non puoi modificare un ruolo uguale o superiore al tuo ruolo più alto.")
             return False
@@ -93,7 +95,7 @@ class HierarchyAdmin(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @ha.command(name="tree", aliases=["hierarchy", "gerarchia"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_tree(self, ctx: commands.Context):
         """Mostra tutta la gerarchia dei ruoli dall'alto verso il basso."""
         lines = []
@@ -127,7 +129,7 @@ class HierarchyAdmin(commands.Cog):
             await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @ha.command(name="role")
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_role(self, ctx: commands.Context, role_id: int):
         """Mostra posizione, membri, proprietà e permessi attivi di un ruolo."""
         role = await self._role(ctx, role_id)
@@ -149,7 +151,7 @@ class HierarchyAdmin(commands.Cog):
         await ctx.send(embed=discord.Embed(description=text[:4096], colour=role.colour or discord.Colour.blurple()))
 
     @ha.command(name="member")
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_member(self, ctx: commands.Context, user_id: int):
         """Mostra ruoli e permessi effettivi di un membro."""
         member = await self._member(ctx, user_id)
@@ -168,7 +170,7 @@ class HierarchyAdmin(commands.Cog):
         await ctx.send(embed=discord.Embed(description=text[:4096], colour=member.colour or discord.Colour.blurple()), allowed_mentions=discord.AllowedMentions.none())
 
     @ha.group(name="perm", invoke_without_command=True)
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def ha_perm(self, ctx: commands.Context):
         """Visualizza e modifica i permessi server dei ruoli."""
         await ctx.send_help(ctx.command)
@@ -236,7 +238,7 @@ class HierarchyAdmin(commands.Cog):
             await ctx.send("Discord ha rifiutato la modifica dei permessi.")
 
     @ha.group(name="roleedit", aliases=["re"], invoke_without_command=True)
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_roleedit(self, ctx: commands.Context):
         """Crea, elimina e modifica proprietà e posizione dei ruoli."""
         await ctx.send_help(ctx.command)
@@ -344,7 +346,7 @@ class HierarchyAdmin(commands.Cog):
             await ctx.send("Non sono riuscito a spostare il ruolo.")
 
     @ha.command(name="give")
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_give(self, ctx: commands.Context, user_id: int, role_id: int):
         """Assegna un ruolo a un membro usando gli ID."""
         member = await self._member(ctx, user_id)
@@ -360,7 +362,7 @@ class HierarchyAdmin(commands.Cog):
             await ctx.send("Non sono riuscito ad assegnare il ruolo.")
 
     @ha.command(name="remove")
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_remove(self, ctx: commands.Context, user_id: int, role_id: int):
         """Rimuove un ruolo da un membro usando gli ID."""
         member = await self._member(ctx, user_id)
@@ -376,7 +378,7 @@ class HierarchyAdmin(commands.Cog):
             await ctx.send("Non sono riuscito a rimuovere il ruolo.")
 
     @ha.group(name="channelperm", aliases=["cp"], invoke_without_command=True)
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def ha_channelperm(self, ctx: commands.Context):
         """Gestisce allow/deny/inherit dei permessi specifici di un canale."""
         await ctx.send_help(ctx.command)
@@ -452,7 +454,7 @@ class HierarchyAdmin(commands.Cog):
             await ctx.send("Non sono riuscito a rimuovere gli overwrite.")
 
     @ha.command(name="usage")
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_usage(self, ctx: commands.Context):
         """Mostra una guida rapida ai comandi principali."""
         await ctx.send(

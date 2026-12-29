@@ -7,6 +7,7 @@ import discord
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 ITALY_TZ = ZoneInfo("Europe/Rome")
 log = logging.getLogger("red.danyx64.welcome")
@@ -281,7 +282,7 @@ class Welcome(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @welcome.command(name="setchannel")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_setchannel(self, ctx, channel_id: int):
         channel = ctx.guild.get_channel(channel_id)
         if not isinstance(channel, discord.TextChannel):
@@ -290,19 +291,19 @@ class Welcome(commands.Cog):
         await ctx.send(f"Canale welcome impostato su {channel.mention}.")
 
     @welcome.command(name="message")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_message(self, ctx, *, text: str):
         await self.config.guild(ctx.guild).message.set(text[:2000])
         await ctx.send("Messaggio Discord aggiornato.")
 
     @welcome.command(name="imagemessage", aliases=["imagetext"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_imagemessage(self, ctx, *, text: str):
         await self.config.guild(ctx.guild).image_message.set(text[:300])
         await ctx.send("Testo salvato. Il layout grafico usa automaticamente Benvenuto / nome Discord / nome server.")
 
     @welcome.command(name="background", aliases=["bg"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_background(self, ctx, url: str = None):
         if ctx.message.attachments:
             url = ctx.message.attachments[0].url
@@ -323,14 +324,14 @@ class Welcome(commands.Cog):
         )
 
     @welcome.command(name="clearbackground", aliases=["clearbg"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_clearbackground(self, ctx):
         await self.config.guild(ctx.guild).background_url.set(None)
         self._background_cache.pop(ctx.guild.id, None)
         await ctx.send("Sfondo personalizzato rimosso.")
 
     @welcome.command(name="usage", aliases=["placeholders"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_usage(self, ctx):
         await ctx.send(
             "Placeholder: `{mention}`, `{username}`, `{globalname}`/`{discordname}` (nome Discord globale), "
@@ -339,19 +340,19 @@ class Welcome(commands.Cog):
         )
 
     @welcome.command(name="enable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_enable(self, ctx):
         await self.config.guild(ctx.guild).enabled.set(True)
         await ctx.send("Welcome abilitato.")
 
     @welcome.command(name="disable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_disable(self, ctx):
         await self.config.guild(ctx.guild).enabled.set(False)
         await ctx.send("Welcome disabilitato.")
 
     @welcome.command(name="status")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_status(self, ctx):
         data = await self.config.guild(ctx.guild).all()
         channel = ctx.guild.get_channel(data.get("channel_id")) if data.get("channel_id") else None
@@ -363,7 +364,7 @@ class Welcome(commands.Cog):
         )
 
     @welcome.command(name="preview", aliases=["test"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def welcome_preview(self, ctx):
         async with ctx.typing():
             ok = await self._send_welcome(ctx.author, force=True)

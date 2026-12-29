@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 log = logging.getLogger("red.danyx64.alter")
@@ -762,7 +763,7 @@ class Alter(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @alter.command(name="setup", aliases=["canale", "channel"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_setup(self, ctx: commands.Context, channel: discord.TextChannel) -> None:
         """Imposta il canale e crea/riusa automaticamente il webhook Alter."""
         missing = self._missing_permissions(channel)
@@ -798,7 +799,7 @@ class Alter(commands.Cog):
         )
 
     @alter.command(name="mode", aliases=["modalita", "effetto"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_mode(self, ctx: commands.Context, mode: Optional[str] = None) -> None:
         """Mostra o cambia la modalita built-in di Alter."""
         conf = self.config.guild(ctx.guild)
@@ -874,7 +875,7 @@ class Alter(commands.Cog):
                 await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @alter.command(name="messaggio", aliases=["message", "testo"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_message(self, ctx: commands.Context, *, testo: Optional[str] = None) -> None:
         """Imposta il template usato dalla modalita fixed."""
         conf = self.config.guild(ctx.guild)
@@ -907,7 +908,7 @@ class Alter(commands.Cog):
         await ctx.send("✅ Messaggio `fixed` aggiornato. Attivalo con `.alter mode fixed`.")
 
     @alter.group(name="frase", aliases=["frasi", "preset", "presets"], invoke_without_command=True)
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_phrase(self, ctx: commands.Context) -> None:
         """Gestisce frasi custom illimitate."""
         presets = await self.config.guild(ctx.guild).custom_presets()
@@ -1076,7 +1077,7 @@ class Alter(commands.Cog):
         await ctx.send(f"✅ Frase rinominata in **{data['name']}** (`{new_key}`).")
 
     @alter.command(name="test", aliases=["prova", "preview"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_test(self, ctx: commands.Context, *, mode: Optional[str] = None) -> None:
         """Invia un test con la modalita attiva o una modalita/frase specifica."""
         conf = self.config.guild(ctx.guild)
@@ -1109,7 +1110,7 @@ class Alter(commands.Cog):
         await ctx.send(f"✅ Test **{used_mode}** inviato in {channel.mention}.")
 
     @alter.command(name="on", aliases=["enable", "attiva"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_on(self, ctx: commands.Context) -> None:
         conf = self.config.guild(ctx.guild)
         channel = ctx.guild.get_channel((await conf.channel_id()) or 0)
@@ -1121,13 +1122,13 @@ class Alter(commands.Cog):
         await ctx.send("✅ Alter attivato.")
 
     @alter.command(name="off", aliases=["disable", "disattiva"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_off(self, ctx: commands.Context) -> None:
         await self.config.guild(ctx.guild).enabled.set(False)
         await ctx.send("⏸️ Alter disattivato. Il webhook resta salvato per la prossima attivazione.")
 
     @alter.command(name="status")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_status(self, ctx: commands.Context) -> None:
         settings = await self.config.guild(ctx.guild).all()
         channel = ctx.guild.get_channel(settings.get("channel_id") or 0)
@@ -1182,7 +1183,7 @@ class Alter(commands.Cog):
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @alter.command(name="remove", aliases=["rimuovi", "reset"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def alter_remove(self, ctx: commands.Context) -> None:
         """Disattiva Alter, elimina il webhook e resetta la configurazione."""
         conf = self.config.guild(ctx.guild)

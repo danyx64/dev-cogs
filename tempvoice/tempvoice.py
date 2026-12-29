@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -244,6 +245,8 @@ class TempVoice(commands.Cog):
         trusted = set(info.get("trusted", []))
         blocked = set(info.get("blocked", []))
 
+        if target.id == interaction.guild.me.id:
+            return await interaction.response.send_message("Non puoi usare questa azione sul bot.", ephemeral=True)
         if target.id == interaction.user.id and action in {"kick", "block", "transfer"}:
             return await interaction.response.send_message("Non puoi usare questa azione su te stesso.", ephemeral=True)
 
@@ -341,10 +344,9 @@ class TempVoice(commands.Cog):
             "guild": member.guild.name,
             "server": member.guild.name,
         }
-        try:
-            return template.format(**values)[:100]
-        except (KeyError, ValueError):
-            return f"Vocale-{member.display_name}"[:100]
+        # Niente str.format: `{owner:>999999999}` esaurirebbe la memoria.
+        name = re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), template)
+        return name.strip()[:100] or f"Vocale-{member.display_name}"[:100]
 
     async def create_room(self, member: discord.Member):
         guild = member.guild
@@ -411,7 +413,6 @@ class TempVoice(commands.Cog):
                     await self.delete_room(current)
 
     @voice.command(name="setup", description="Configura creatore, categoria e ruolo che vede tutte le vocali")
-    @app_commands.checks.has_permissions(manage_guild=True)
     async def slash_setup(self, interaction: discord.Interaction, creator: discord.VoiceChannel, category: discord.CategoryChannel, observer_role: Optional[discord.Role] = None):
         cfg = self.config.guild(interaction.guild)
         await cfg.creator_channel.set(creator.id)
@@ -423,7 +424,6 @@ class TempVoice(commands.Cog):
         )
 
     @voice.command(name="panel", description="Invia la pulsantiera TempVoice")
-    @app_commands.checks.has_permissions(manage_guild=True)
     async def slash_panel(self, interaction: discord.Interaction, channel: discord.TextChannel):
         embed = discord.Embed(
             title="TempVoice Interface",
@@ -437,13 +437,11 @@ class TempVoice(commands.Cog):
         await interaction.response.send_message(f"Pannello inviato in {channel.mention}.", ephemeral=True)
 
     @voice.command(name="enable", description="Abilita TempVoice")
-    @app_commands.checks.has_permissions(manage_guild=True)
     async def slash_enable(self, interaction: discord.Interaction):
         await self.config.guild(interaction.guild).enabled.set(True)
         await interaction.response.send_message("TempVoice abilitato.", ephemeral=True)
 
     @voice.command(name="disable", description="Disabilita TempVoice")
-    @app_commands.checks.has_permissions(manage_guild=True)
     async def slash_disable(self, interaction: discord.Interaction):
         await self.config.guild(interaction.guild).enabled.set(False)
         await interaction.response.send_message("TempVoice disabilitato.", ephemeral=True)
@@ -466,7 +464,6 @@ class TempVoice(commands.Cog):
         )
 
     @voice.command(name="template", description="Imposta il nome predefinito delle vocali")
-    @app_commands.checks.has_permissions(manage_guild=True)
     async def slash_template(self, interaction: discord.Interaction, template: str):
         await self.config.guild(interaction.guild).name_template.set(template[:100])
         await interaction.response.send_message(

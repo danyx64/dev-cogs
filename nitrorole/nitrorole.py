@@ -32,6 +32,7 @@ from redbot.core.utils.chat_formatting import box, pagify
 from redbot.core.utils.predicates import MessagePredicate
 
 from .guild_data import GuildData
+from .admin_check import admin_only
 
 log = logging.getLogger("red.jackcogs.nitrorole")
 
@@ -85,7 +86,7 @@ class NitroRole(commands.Cog):
         return data
 
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     @commands.group(name="nitrorole", aliases=["nitroboost"], invoke_without_command=True)
     async def nitrorole(self, ctx: GuildContext) -> None:
         """Configura ruolo e messaggi per i booster Nitro."""
@@ -289,7 +290,11 @@ class NitroRole(commands.Cog):
             await ctx.send("❌ L'allegato deve essere una immagine.")
             return
 
-        ext = attachment.filename.rpartition(".")[2] or "png"
+        # L'estensione arriva dall'utente: accettiamo solo formati immagine noti.
+        ext = attachment.filename.rpartition(".")[2].lower()
+        if ext not in {"png", "jpg", "jpeg", "gif", "webp"}:
+            await ctx.send("❌ Formato non supportato: usa png, jpg, gif o webp.")
+            return
         filename = self.message_images / f"{guild.id}.{ext}"
         with open(filename, "wb") as fp:
             await attachment.save(fp)

@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 import discord
-from redbot.core import Config, checks, commands
+from redbot.core import Config, commands
+from .admin_check import admin_only
 
 
 class AdaptiveSlowmode(commands.Cog):
@@ -61,13 +62,13 @@ class AdaptiveSlowmode(commands.Cog):
 
     @commands.group(name="adaptiveslowmode", aliases=["slowmodeadattivo", "asm"], invoke_without_command=True)
     @commands.guild_only()
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def adaptiveslowmode(self, ctx: commands.Context):
         """Configura lo slowmode adattivo."""
         await ctx.send_help(ctx.command)
 
     @adaptiveslowmode.command(name="enable", aliases=["attiva", "on"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def enable(self, ctx: commands.Context):
         """Attiva lo slowmode adattivo nel server."""
         await self.config.guild(ctx.guild).enabled.set(True)
@@ -80,7 +81,7 @@ class AdaptiveSlowmode(commands.Cog):
         )
 
     @adaptiveslowmode.command(name="disable", aliases=["disattiva", "off"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def disable(self, ctx: commands.Context):
         """Disattiva lo slowmode adattivo nel server."""
         await self.config.guild(ctx.guild).enabled.set(False)
@@ -93,7 +94,7 @@ class AdaptiveSlowmode(commands.Cog):
         )
 
     @adaptiveslowmode.command(name="min", aliases=["minimo"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def minimum(self, ctx: commands.Context, seconds: int):
         """Imposta lo slowmode minimo in secondi."""
         if seconds < 0 or seconds > 21600:
@@ -113,7 +114,7 @@ class AdaptiveSlowmode(commands.Cog):
         )
 
     @adaptiveslowmode.command(name="max", aliases=["massimo"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def maximum(self, ctx: commands.Context, seconds: int):
         """Imposta lo slowmode massimo in secondi."""
         if seconds < 0 or seconds > 21600:
@@ -133,7 +134,7 @@ class AdaptiveSlowmode(commands.Cog):
         )
 
     @adaptiveslowmode.command(name="target", aliases=["obiettivo"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def target(self, ctx: commands.Context, msgs_per_min: int):
         """Imposta il numero obiettivo di messaggi al minuto."""
         if msgs_per_min < 1:
@@ -149,7 +150,7 @@ class AdaptiveSlowmode(commands.Cog):
         )
 
     @adaptiveslowmode.command(name="add", aliases=["aggiungi"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def add(self, ctx: commands.Context, channel: discord.TextChannel):
         """Aggiunge un canale allo slowmode adattivo."""
         if not self._bot_can_edit(channel):
@@ -168,7 +169,7 @@ class AdaptiveSlowmode(commands.Cog):
         )
 
     @adaptiveslowmode.command(name="remove", aliases=["rimuovi"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def remove(self, ctx: commands.Context, channel: discord.TextChannel):
         """Rimuove un canale dallo slowmode adattivo."""
         async with self.config.guild(ctx.guild).channels() as channels:
@@ -184,7 +185,7 @@ class AdaptiveSlowmode(commands.Cog):
         )
 
     @adaptiveslowmode.command(name="settings", aliases=["impostazioni", "status", "stato"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def settings(self, ctx: commands.Context):
         """Mostra configurazione e stato attuali."""
         conf = await self.config.guild(ctx.guild).all()
@@ -202,7 +203,7 @@ class AdaptiveSlowmode(commands.Cog):
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @adaptiveslowmode.command(name="logs", aliases=["log"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def logs(self, ctx: commands.Context, channel: Optional[discord.TextChannel] = None):
         """Imposta il canale dei log; senza canale lo rimuove."""
         if channel is None:
@@ -264,7 +265,7 @@ class AdaptiveSlowmode(commands.Cog):
                 self._last_log_view[channel_id] = view
 
     @adaptiveslowmode.command(name="survey", aliases=["sondaggio", "calibra"])
-    @checks.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def survey(self, ctx: commands.Context, channel: Optional[discord.TextChannel] = None):
         """Misura 5 minuti di attivita e calibra automaticamente i valori."""
         channel = channel or ctx.channel

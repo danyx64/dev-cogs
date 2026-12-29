@@ -15,6 +15,7 @@ from ..common.menu import SMALL_CONTROLS, MenuButton, menu
 from ..common.models import DayHours, ModalField, Panel, TicketMessage
 from ..common.utils import prune_invalid_tickets, update_active_overview
 from ..common.views import PanelView, TestButton, confirm, wait_reply
+from ..admin_check import admin_only
 
 log = logging.getLogger("red.vrt.admincommands")
 _ = Translator("TicketsCommands", __file__)
@@ -23,7 +24,7 @@ _ = Translator("TicketsCommands", __file__)
 class AdminCommands(MixinMeta):
     @commands.group(aliases=["tset"])
     @commands.guild_only()
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def tickets(self, ctx: commands.Context):
         """Base support ticket settings"""
         pass
@@ -1909,7 +1910,7 @@ class AdminCommands(MixinMeta):
             await ctx.send(_("Failed to send embed!\nException: {}").format(box(str(e), "py")))
 
     @commands.hybrid_command(name="openfor")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def openfor(self, ctx: commands.Context, user: discord.Member, *, panel_name: str):
         """Open a ticket for another user"""
         conf = self.db.get_conf(ctx.guild)

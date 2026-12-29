@@ -11,6 +11,7 @@ from redbot.core import Config, commands
 from redbot.core.utils.chat_formatting import pagify
 
 from .core import MEMBER_DEFAULTS, RoleMemory
+from .admin_check import admin_only
 
 log = logging.getLogger("red.danyx64.stickyroles")
 
@@ -120,7 +121,7 @@ class StickyRoles(commands.Cog):
 
     @commands.group(name="sr", aliases=["stickyroles", "stikyroles"], invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def sr(self, ctx):
         """Sticky Roles: attiva, disattiva, salva, utente, ripristina, dimentica, conflitti, stato."""
         await ctx.send_help(ctx.command)

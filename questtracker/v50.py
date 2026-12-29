@@ -18,6 +18,7 @@ from .questtracker import (
 )
 from .v42 import ITALY_CODES, ITALY_REGION_CODES, REGIONS_SOURCE, _norm_region
 from .v49 import QuestTracker as QuestTrackerV49
+from .admin_check import admin_only
 
 
 TRACKER_RESTRICTIONS_SOURCE = (
@@ -386,7 +387,7 @@ class QuestTracker(QuestTrackerV49):
         return sent
 
     @QuestTrackerV49.quest.command(name="controlla", aliases=["check"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_check(self, ctx: commands.Context):
         async with ctx.typing():
             sent = await self._scan_guild(ctx.guild, force=True)
@@ -397,7 +398,7 @@ class QuestTracker(QuestTrackerV49):
         await ctx.send(text[:2000], allowed_mentions=discord.AllowedMentions.none())
 
     @QuestTrackerV49.quest.command(name="cerca", aliases=["ispeziona", "inspect"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_lookup(self, ctx: commands.Context, quest_id: str):
         quest_id = str(quest_id).strip()
         async with ctx.typing():
@@ -420,7 +421,7 @@ class QuestTracker(QuestTrackerV49):
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @QuestTrackerV49.quest.command(name="diagnostica", aliases=["debugquest", "regioni"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_diagnostics(self, ctx: commands.Context):
         async with ctx.typing():
             entries = await self._fetch_quests_live()
@@ -467,7 +468,7 @@ class QuestTracker(QuestTrackerV49):
             ))
 
     @QuestTrackerV49.quest.command(name="reinvia", aliases=["resend"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_resend(self, ctx: commands.Context, quest_id: str):
         quest_id = str(quest_id).strip()
         settings = await self.config.guild(ctx.guild).all()

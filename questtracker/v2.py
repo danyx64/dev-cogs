@@ -16,6 +16,7 @@ from .questtracker import (
     _task_items,
     _task_text,
 )
+from .admin_check import admin_only
 
 
 DEFAULT_EMBED_TITLE = "{test_prefix}Nuova Quest - {quest}"
@@ -556,27 +557,27 @@ def install_v2_commands():
         if existing is not None:
             group.remove_command(existing.name)
 
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def message_callback(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await self.command_message(ctx, testo)
 
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def title_callback(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await self.command_title(ctx, testo)
 
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def footer_callback(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await self.command_footer(ctx, testo)
 
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def placeholders_callback(self, ctx: commands.Context):
         await self.command_placeholders(ctx)
 
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def ping_callback(self, ctx: commands.Context, stato: Optional[str] = None):
         await self.command_ping(ctx, stato)
 
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def test_callback(self, ctx: commands.Context):
         await self.command_test(ctx)
 

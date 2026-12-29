@@ -8,6 +8,7 @@ import discord
 from discord.ext import tasks
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 class InviteManager(commands.Cog):
@@ -131,7 +132,7 @@ class InviteManager(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @invset.command(name="channel", aliases=["setchannel", "canale"])
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_channel(self, ctx: commands.Context, channel: discord.TextChannel) -> None:
         """Imposta il canale in cui il cog deve creare tutti i nuovi inviti."""
         if not channel.permissions_for(ctx.guild.me).create_instant_invite:
@@ -144,7 +145,7 @@ class InviteManager(commands.Cog):
         )
 
     @invset.command(name="create", aliases=["crea", "new"])
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_create(
         self,
         ctx: commands.Context,
@@ -221,7 +222,7 @@ class InviteManager(commands.Cog):
         await ctx.send(embed=embed)
 
     @invset.command(name="list", aliases=["lista", "ls"])
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_list(self, ctx: commands.Context) -> None:
         """Mostra gli inviti attivi ordinati alfabeticamente per scopo."""
         await self._sync_guild(ctx.guild)
@@ -256,7 +257,7 @@ class InviteManager(commands.Cog):
             await ctx.send(f"```text\n{block}\n```")
 
     @invset.command(name="users", aliases=["usedby", "utenti", "utilizzatori"])
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_users(self, ctx: commands.Context, code: str) -> None:
         """Elenca gli utenti entrati tramite un determinato invito."""
         code = self._normalize_code(code)
@@ -299,7 +300,7 @@ class InviteManager(commands.Cog):
         )
 
     @invset.command(name="info")
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_info(self, ctx: commands.Context, code: str) -> None:
         """Mostra tutti i dettagli di un invito."""
         code = self._normalize_code(code)
@@ -357,7 +358,7 @@ class InviteManager(commands.Cog):
         await ctx.send(embed=embed)
 
     @invset.command(name="edit", aliases=["modifica"])
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_edit(
         self, ctx: commands.Context, code: str, field: str, *, value: str
     ) -> None:
@@ -387,7 +388,7 @@ class InviteManager(commands.Cog):
         await ctx.send(f"Invito `{code}` aggiornato: **{field.upper()}** = `{value}`.")
 
     @invset.command(name="delete", aliases=["elimina", "revoke", "revoca"])
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_delete(self, ctx: commands.Context, code: str) -> None:
         """Elimina l'invito da Discord mantenendo lo storico nel cog."""
         code = self._normalize_code(code)
@@ -428,7 +429,7 @@ class InviteManager(commands.Cog):
         await ctx.send(f"Record `{code}` eliminato definitivamente dall'archivio.")
 
     @invset.command(name="sync", aliases=["sincronizza"])
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_sync(self, ctx: commands.Context) -> None:
         """Sincronizza immediatamente gli inviti del cog con Discord."""
         active, imported, revoked = await self._sync_guild(ctx.guild)
@@ -438,7 +439,7 @@ class InviteManager(commands.Cog):
         )
 
     @invset.command(name="status")
-    @commands.has_guild_permissions(manage_guild=True)
+    @admin_only()
     async def invset_status(self, ctx: commands.Context) -> None:
         """Mostra configurazione e stato del gestore inviti."""
         channel_id = await self.config.guild(ctx.guild).invite_channel_id()

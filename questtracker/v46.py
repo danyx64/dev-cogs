@@ -7,6 +7,7 @@ from redbot.core import commands
 from .questtracker import _canonical_key, _parse_iso, _quest_config
 from .v42 import ITALY_REGION_CODES, _norm_region
 from .v45 import QuestTracker as QuestTrackerV45
+from .admin_check import admin_only
 
 
 # Evita doppie registrazioni dei sottocomandi in caso di reload del cog.
@@ -119,7 +120,7 @@ class QuestTracker(QuestTrackerV45):
         return result
 
     @QuestTrackerV45.quest.command(name="diagnostica", aliases=["debugquest", "regioni"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_diagnostics(self, ctx: commands.Context):
         """Mostra feed, filtro Italia, varianti regionali e stato gia visto."""
         async with ctx.typing():
@@ -198,7 +199,7 @@ class QuestTracker(QuestTrackerV45):
             await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @QuestTrackerV45.quest.command(name="reinvia", aliases=["resend"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_resend(self, ctx: commands.Context, quest_id: str):
         """Reinvia una Quest attiva per ID anche se era gia stata marcata come vista."""
         quest_id = str(quest_id).strip()

@@ -2,6 +2,7 @@ import discord
 from redbot.core import commands
 
 from .hierarchyadmin import HierarchyAdmin as BaseHierarchyAdmin
+from .admin_check import admin_only
 
 
 class HierarchyAdmin(BaseHierarchyAdmin):
@@ -26,7 +27,7 @@ class HierarchyAdmin(BaseHierarchyAdmin):
         return entries
 
     @BaseHierarchyAdmin.ha.command(name="check", aliases=["diagnose", "diagnostic"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def ha_check(self, ctx: commands.Context, user_id: int, channel_id: int):
         """Diagnostica i permessi effettivi di un membro in uno specifico canale."""
         member = await self._member(ctx, user_id)

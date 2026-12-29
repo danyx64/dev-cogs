@@ -4,6 +4,7 @@ from typing import Optional
 import aiohttp
 import discord
 from redbot.core import Config, commands
+from .admin_check import admin_only
 
 
 INVITE_RE = re.compile(
@@ -110,7 +111,7 @@ class ExtSrv(commands.Cog):
 
     @commands.group(name="extsrvset", invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def extsrvset(self, ctx: commands.Context):
         """Configura ExtSrv tramite normali comandi con prefisso."""
         await ctx.send_help(ctx.command)

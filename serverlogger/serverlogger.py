@@ -11,6 +11,7 @@ import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
 from redbot.core.data_manager import cog_data_path
+from .admin_check import admin_only
 
 
 ITALY_TZ = ZoneInfo("Europe/Rome")
@@ -155,7 +156,7 @@ class ServerLogger(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @log_group.command(name="setchannel")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def log_setchannel(self, ctx, channel_id: int):
         """Imposta il canale dei log usando il suo ID."""
         channel = ctx.guild.get_channel(channel_id)
@@ -168,60 +169,60 @@ class ServerLogger(commands.Cog):
         await ctx.send(f"Canale log impostato su {channel.mention} (`{channel.id}`).")
 
     @log_group.command(name="enable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def log_enable(self, ctx):
         await self.config.guild(ctx.guild).enabled.set(True); await ctx.send("ServerLogger abilitato.")
 
     @log_group.command(name="disable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def log_disable(self, ctx):
         await self.config.guild(ctx.guild).enabled.set(False); await ctx.send("ServerLogger disabilitato.")
 
     @log_group.command(name="status")
-    @commands.mod_or_permissions(manage_guild=True)
+    @admin_only()
     async def log_status(self, ctx):
         enabled = await self.config.guild(ctx.guild).enabled(); cid = await self.config.guild(ctx.guild).log_channel_id(); channel = ctx.guild.get_channel(cid) if cid else None
         await ctx.send(f"Stato: **{'attivo' if enabled else 'disattivato'}**\nCanale: {channel.mention if channel else '—'}" + (f" (`{cid}`)" if cid else ""))
 
     @log_group.command(name="last")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_last(self, ctx, amount: int = 10): await self._send_search_results(ctx, {}, amount)
 
     @log_group.command(name="id")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_by_id(self, ctx, log_id: int): await self._send_search_results(ctx, {"id": log_id}, 1)
 
     @log_group.command(name="user")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_user(self, ctx, user_id: int, amount: int = 10): await self._send_search_results(ctx, {"user_id": user_id}, amount)
 
     @log_group.command(name="staff")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_staff(self, ctx, staffer_id: int, amount: int = 10): await self._send_search_results(ctx, {"staffer_id": staffer_id}, amount)
 
     @log_group.command(name="channel")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_channel(self, ctx, channel_id: int, amount: int = 10): await self._send_search_results(ctx, {"channel_id": channel_id}, amount)
 
     @log_group.command(name="action")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_action(self, ctx, *, action: str): await self._send_search_results(ctx, {"action": action}, 10)
 
     @log_group.command(name="date")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_date(self, ctx, date: str, amount: int = 10):
         if not self._valid_date(date): return await ctx.send("Data non valida. Usa `GG/MM/AAAA`.")
         await self._send_search_results(ctx, {"date": date}, amount)
 
     @log_group.command(name="search")
-    @commands.mod_or_permissions(manage_messages=True)
+    @admin_only()
     async def log_search(self, ctx, *, query: str):
         try: filters, limit = self._parse_search(query)
         except ValueError as exc: return await ctx.send(str(exc))
         await self._send_search_results(ctx, filters, limit)
 
     @log_group.command(name="clear")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def log_clear(self, ctx, confirmation: str = ""):
         if confirmation.upper() != "CONFERMO": return await ctx.send("Per eliminare definitivamente i log usa `.log clear CONFERMO`.")
         async with self._db_lock: deleted = await asyncio.to_thread(self._clear_guild_logs_sync, ctx.guild.id)

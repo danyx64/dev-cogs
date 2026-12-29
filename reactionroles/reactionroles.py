@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 class ReactionRoles(commands.Cog):
@@ -149,7 +150,7 @@ class ReactionRoles(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @reactionrole.command(name="add", aliases=["set", "crea"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def rr_add(
         self,
         ctx: commands.Context,
@@ -167,7 +168,7 @@ class ReactionRoles(commands.Cog):
 
         if ruolo.is_default() or ruolo.managed:
             return await ctx.send("❌ Quel ruolo non puo essere assegnato automaticamente.")
-        if not self._member_can_manage_role(ctx.author, ruolo):
+        if not self._member_can_manage_role(ctx.author, ruolo) and not await self.bot.is_owner(ctx.author):
             return await ctx.send("❌ Non puoi configurare un ruolo uguale o superiore al tuo ruolo piu alto.")
         if not self._bot_can_manage_role(ctx.guild, ruolo):
             return await ctx.send("❌ Il mio ruolo deve stare sopra al ruolo da assegnare e devo avere **Gestisci ruoli**.")
@@ -209,7 +210,7 @@ class ReactionRoles(commands.Cog):
         )
 
     @reactionrole.command(name="remove", aliases=["del", "delete", "rimuovi"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def rr_remove(
         self,
         ctx: commands.Context,
@@ -228,7 +229,7 @@ class ReactionRoles(commands.Cog):
         await ctx.send("✅ Reaction role rimosso.")
 
     @reactionrole.command(name="clear", aliases=["pulisci"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def rr_clear(self, ctx: commands.Context, canale: discord.TextChannel, message_id: int):
         """Rimuove tutti i reaction role configurati su un messaggio."""
         prefix = f"{canale.id}:{message_id}:"
@@ -241,7 +242,7 @@ class ReactionRoles(commands.Cog):
         await ctx.send(f"✅ Rimossi **{removed}** reaction role da quel messaggio.")
 
     @reactionrole.command(name="list", aliases=["lista"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def rr_list(self, ctx: commands.Context):
         """Mostra tutti i reaction role configurati nel server."""
         bindings = await self.config.guild(ctx.guild).bindings()

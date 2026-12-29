@@ -3,6 +3,7 @@ from redbot.core import commands
 from redbot.core.bot import Red
 
 from .v4 import DEFAULT_DEITIES, DEFAULT_PROFANITIES, DEFAULT_REPLY, PLACEHOLDER_DESCRIPTIONS
+from .admin_check import admin_only
 
 
 DEITIES_HEADER = (
@@ -221,21 +222,21 @@ class SwearJarCommands(commands.Cog):
         )
 
     @swear.command(name="enable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_enable(self, ctx: commands.Context):
         """Abilita il rilevamento."""
         await self.swearjar.config.guild(ctx.guild).enabled.set(True)
         await ctx.send("SwearJar abilitato.")
 
     @swear.command(name="disable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_disable(self, ctx: commands.Context):
         """Disabilita il rilevamento."""
         await self.swearjar.config.guild(ctx.guild).enabled.set(False)
         await ctx.send("SwearJar disabilitato.")
 
     @swear.command(name="reset", aliases=["resetstats", "resetbestemmie"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_reset(self, ctx: commands.Context, *, target: str):
         """Azzera il count di un utente tramite menzione, nome o ID."""
         uid, member = await self._resolve_member(ctx, target)
@@ -252,7 +253,7 @@ class SwearJarCommands(commands.Cog):
         )
 
     @swear.command(name="resetleft", aliases=["resetgone", "cleanleft", "prune"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_resetleft(self, ctx: commands.Context):
         """Azzera i count degli utenti confermati non piu presenti nel server."""
         all_members = await self.swearjar.config.all_members(ctx.guild)
@@ -322,7 +323,7 @@ class SwearJarCommands(commands.Cog):
         await status.edit(content=summary[:2000])
 
     @swear.command(name="set", aliases=["fix"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_set(self, ctx: commands.Context, target: str, count: int):
         """Imposta manualmente il count di un utente."""
         if count < 0:
@@ -338,7 +339,7 @@ class SwearJarCommands(commands.Cog):
         )
 
     @swear.command(name="add")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_add(self, ctx: commands.Context, *, phrase: str):
         """Aggiunge una bestemmia completa alla lista manuale."""
         phrase = phrase.strip()
@@ -355,7 +356,7 @@ class SwearJarCommands(commands.Cog):
         await ctx.send(f"Aggiunta: `{phrase}`")
 
     @swear.command(name="remove", aliases=["del", "delete"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_remove(self, ctx: commands.Context, *, phrase: str):
         """Rimuove una bestemmia completa dalla lista manuale."""
         target = self.swearjar._normalize(phrase)
@@ -368,7 +369,7 @@ class SwearJarCommands(commands.Cog):
         await ctx.send("Bestemmia non trovata nella lista manuale.")
 
     @swear.command(name="list")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_list(self, ctx: commands.Context):
         """Mostra le bestemmie complete aggiunte manualmente."""
         values = await self.swearjar.config.guild(ctx.guild).custom_swears()
@@ -378,7 +379,7 @@ class SwearJarCommands(commands.Cog):
             await ctx.send("\n".join(f"`{i}.` {v}" for i, v in enumerate(values[start:start + 25], start + 1)))
 
     @swear.group(name="channel", aliases=["channels", "canali"], invoke_without_command=True)
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_channel(self, ctx: commands.Context):
         """Configura i canali controllati."""
         conf = self.swearjar.config.guild(ctx.guild)
@@ -469,7 +470,7 @@ class SwearJarCommands(commands.Cog):
         await ctx.send("Blacklist svuotata.")
 
     @swear.group(name="message", invoke_without_command=True)
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_message(self, ctx: commands.Context):
         """Configura il messaggio di risposta."""
         current = await self.swearjar.config.guild(ctx.guild).reply_message()
@@ -499,14 +500,14 @@ class SwearJarCommands(commands.Cog):
         await ctx.send("**Placeholder disponibili**\n" + "\n".join(lines))
 
     @swear.command(name="reloadfiles")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_reloadfiles(self, ctx: commands.Context):
         await self.swearjar._sync_dictionary_files()
         self.swearjar._term_pattern.cache_clear()
         await ctx.send("Dizionari ricaricati da `divinita.txt` e `parolacce.txt`.")
 
     @swear.group(name="deities", aliases=["divinita"], invoke_without_command=True)
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_deities(self, ctx: commands.Context):
         """Gestisce il dizionario delle divinita."""
         await self._dict_list(ctx, self.swearjar.deities_file)
@@ -531,7 +532,7 @@ class SwearJarCommands(commands.Cog):
         await ctx.send("Dizionario divinita ripristinato.")
 
     @swear.group(name="profanities", aliases=["words", "parole", "parolacce"], invoke_without_command=True)
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear_profanities(self, ctx: commands.Context):
         """Gestisce il dizionario dei termini offensivi."""
         await self._dict_list(ctx, self.swearjar.profanities_file)

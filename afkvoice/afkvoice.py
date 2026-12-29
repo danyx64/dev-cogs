@@ -3,6 +3,7 @@ import asyncio
 import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 class AFKVoice(commands.Cog):
@@ -161,7 +162,7 @@ class AFKVoice(commands.Cog):
 
     @commands.group(name="afkvoice", aliases=["afkvc"], invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def afkvoice(self, ctx: commands.Context):
         """Configura la connessione vocale AFK persistente."""
         await ctx.send_help(ctx.command)

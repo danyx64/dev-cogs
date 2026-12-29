@@ -3,6 +3,7 @@ from __future__ import annotations
 import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 class AutoRole(commands.Cog):
@@ -52,7 +53,7 @@ class AutoRole(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @autorole.command(name="set", aliases=["role", "ruolo"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def autorole_set(self, ctx: commands.Context, role: discord.Role):
         """Imposta il ruolo assegnato automaticamente ai nuovi membri."""
         if role.is_default() or role.managed:
@@ -64,7 +65,11 @@ class AutoRole(commands.Cog):
             )
 
         if isinstance(ctx.author, discord.Member):
-            if not ctx.author.guild_permissions.administrator and ctx.author.top_role <= role:
+            if (
+                not ctx.author.guild_permissions.administrator
+                and ctx.author.top_role <= role
+                and not await self.bot.is_owner(ctx.author)
+            ):
                 return await ctx.send("❌ Non puoi configurare un ruolo uguale o superiore al tuo ruolo piu alto.")
 
         conf = self.config.guild(ctx.guild)
@@ -73,7 +78,7 @@ class AutoRole(commands.Cog):
         await ctx.send(f"✅ AutoRole attivo: i nuovi membri riceveranno {role.mention}.")
 
     @autorole.command(name="on", aliases=["enable", "attiva"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def autorole_on(self, ctx: commands.Context):
         role_id = await self.config.guild(ctx.guild).role_id()
         role = ctx.guild.get_role(role_id or 0)
@@ -87,13 +92,13 @@ class AutoRole(commands.Cog):
         await ctx.send(f"✅ AutoRole attivato con {role.mention}.")
 
     @autorole.command(name="off", aliases=["disable", "disattiva"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def autorole_off(self, ctx: commands.Context):
         await self.config.guild(ctx.guild).enabled.set(False)
         await ctx.send("⏸️ AutoRole disattivato. Il ruolo configurato resta salvato.")
 
     @autorole.command(name="clear", aliases=["reset", "rimuovi"])
-    @commands.admin_or_permissions(manage_roles=True)
+    @admin_only()
     async def autorole_clear(self, ctx: commands.Context):
         conf = self.config.guild(ctx.guild)
         await conf.enabled.set(False)

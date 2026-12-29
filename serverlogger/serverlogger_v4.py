@@ -2,6 +2,7 @@ import discord
 from redbot.core import commands
 
 from .serverlogger_v3 import ServerLogger as BaseServerLogger
+from .admin_check import admin_only
 
 
 CATEGORY_META = {
@@ -241,7 +242,7 @@ class ServerLogger(BaseServerLogger):
         )
 
     @BaseServerLogger.log_group.command(name="settings", aliases=["setting"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def log_settings(self, ctx: commands.Context):
         """Apre un pannello interattivo per scegliere quali categorie di eventi registrare."""
         settings = await self._get_category_settings(ctx.guild)

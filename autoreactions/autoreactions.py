@@ -5,6 +5,7 @@ from typing import List, Optional, Tuple
 import discord
 from discord.http import Route
 from redbot.core import Config, commands
+from .admin_check import admin_only
 
 
 CUSTOM_EMOJI_RE = re.compile(r"^<a?:([A-Za-z0-9_]+):(\d+)>$")
@@ -229,7 +230,7 @@ class AutoReactions(commands.Cog):
 
     @commands.group(name="autoreact", aliases=["ar", "autoreactions"], invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def autoreact(self, ctx):
         """Configura auto-reazioni per canali, utenti e ruoli."""
         await ctx.send_help()

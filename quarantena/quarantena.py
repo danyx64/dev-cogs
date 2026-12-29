@@ -4,6 +4,7 @@ from collections import defaultdict
 
 import discord
 from redbot.core import Config, commands
+from .admin_check import admin_only
 
 LOG = logging.getLogger("red.quarantena")
 
@@ -154,7 +155,7 @@ class Quarantena(commands.Cog):
 
     @commands.group(name="quarantena", invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def quarantena(self, ctx):
         embed = discord.Embed(title="Quarantena | Comandi",
             description="Gestione della quarantena: comandi amministrativi.", colour=discord.Colour.orange())

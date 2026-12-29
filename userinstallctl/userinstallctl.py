@@ -188,10 +188,14 @@ class UserInstallControl(commands.Cog):
         if me is None:
             return await self._respond(interaction, "Il bot non e' membro di questo server, quindi non puo' enumerarne i canali.")
 
+        is_owner = await self._is_owner(interaction)
         lines = []
         for channel in guild.channels:
             try:
                 if not channel.permissions_for(me).view_channel:
+                    continue
+                # Non rivelare i nomi dei canali che chi usa il comando non puo' vedere.
+                if not is_owner and not channel.permissions_for(interaction.user).view_channel:
                     continue
             except Exception:
                 continue

@@ -12,6 +12,7 @@ from redbot.core import commands
 from .questtracker import FALLBACK_SOURCE, PRIMARY_SOURCE, _parse_iso, _quest_config
 from .v42 import REGIONS_SOURCE
 from .v62 import QuestTracker as QuestTrackerV62
+from .admin_check import admin_only
 
 
 API_SERVICE = "questtracker"
@@ -607,7 +608,7 @@ class QuestTracker(QuestTrackerV62):
     # ------------------------------------------------------------------
 
     @QuestTrackerV62.quest.command(name="messaggio", aliases=["message", "testo"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_message(self, ctx: commands.Context, *, testo: Optional[str] = None):
         """Mostra o modifica il messaggio inviato insieme alla card Quest."""
         conf = self.config.guild(ctx.guild)
@@ -668,7 +669,7 @@ class QuestTracker(QuestTrackerV62):
         )
 
     @QuestTrackerV62.quest.command(name="titolo", aliases=["title"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_title(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await ctx.send(
             "ℹ️ La card Quest e quella nativa di Discord e il suo titolo non viene modificato dal cog. "
@@ -676,7 +677,7 @@ class QuestTracker(QuestTrackerV62):
         )
 
     @QuestTrackerV62.quest.command(name="footer")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_footer(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await ctx.send(
             "ℹ️ La card e nativa di Discord: non c'e un footer custom. "
@@ -690,7 +691,7 @@ class QuestTracker(QuestTrackerV62):
         )
 
     @QuestTrackerV62.quest.command(name="fonti", aliases=["sources", "sorgenti"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_sources(self, ctx: commands.Context):
         dq_error = self._source_errors.get("discordquest")
         diff_error = self._source_errors.get("api-diff")
