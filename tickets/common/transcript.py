@@ -70,6 +70,11 @@ VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".avi", ".mkv", ".wmv", ".flv"}
 # Audio extensions
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac"}
 
+# Pillow looks at the content, not the extension: without this list a renamed EPS file
+# uploaded in a ticket would be handed to Ghostscript.
+SAFE_IMAGE_FORMATS = ("PNG", "JPEG", "WEBP", "BMP", "TIFF")
+MAX_IMAGE_PIXELS = 40_000_000
+
 # Default quality for WebP compression (0-100, higher = better quality, larger file)
 DEFAULT_WEBP_QUALITY = 85
 
@@ -140,7 +145,9 @@ def compress_image_to_webp(
         If compression fails, returns original data with False
     """
     try:
-        img = Image.open(BytesIO(image_data))
+        img = Image.open(BytesIO(image_data), formats=SAFE_IMAGE_FORMATS)
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            return image_data, False
 
         # Handle different image modes
         if img.mode in ("RGBA", "LA", "P"):

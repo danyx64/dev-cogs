@@ -35,7 +35,8 @@ class _PublicResolver(aiohttp.ThreadedResolver):
 
 
 def _open_image(raw: bytes) -> Image.Image:
-    image = Image.open(BytesIO(raw))
+    # Senza elenco Pillow accetterebbe anche EPS, che passa a Ghostscript.
+    image = Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP", "GIF", "BMP"))
     # Poche centinaia di KB possono espandersi in gigabyte: si controlla prima di decodificare.
     if image.width * image.height > MAX_PIXELS:
         raise ValueError("immagine con troppi pixel")

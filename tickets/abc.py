@@ -26,6 +26,8 @@ class MixinMeta(ABC):
         self.views: List[discord.ui.View]
         self.view_cache: Dict[int, List[discord.ui.View]]
         self.closing_channels: set[int]
+        self.closing_tickets: set[int]
+        self.opening_tickets: set[tuple[int, int]]
 
     @abstractmethod
     async def initialize(self, target_guild: discord.Guild = None) -> None:

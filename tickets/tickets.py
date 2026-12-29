@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import datetime
 import logging
 import typing as t
@@ -74,6 +75,10 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
         self.initializing = False
         self.closing_channels: set[int] = set()  # Channels currently being closed (to avoid race conditions)
 
+        self.closing_tickets: set[int] = set()
+        self.opening_tickets: set[tuple[int, int]] = set()  # (guild, user) with a ticket being created
+        self.startup_task: asyncio.Task | None = None
+
         self.auto_close.start()
 
     async def save(self) -> None:
@@ -89,8 +94,11 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
 
     async def _debounced_flush(self) -> None:
         try:
-            await asyncio.sleep(self.save_debounce_seconds)
-            await self._flush_save()
+            while self.save_dirty:
+                await asyncio.sleep(self.save_debounce_seconds)
+                # Before the data is loaded self.db is empty: saving it would wipe every panel.
+                if self.initialized:
+                    await self._flush_save()
         except asyncio.CancelledError:
             raise
 
@@ -102,6 +110,9 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             self.save_dirty = False
             dump = self.db.model_dump(mode="json")
             await self.config.db.set(dump)
+        except BaseException:
+            self.save_dirty = True
+            raise
         finally:
             self.saving = False
 
@@ -160,15 +171,19 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
         return {"ok": True, "closed": str(channel_id), "owner": str(owner_id)}
 
     async def cog_load(self) -> None:
-        asyncio.create_task(self._startup())
+        self.startup_task = asyncio.create_task(self._startup())
 
     async def cog_unload(self) -> None:
         for view in self.views:
             view.stop()
         self.auto_close.cancel()
+        # Otherwise an unloaded copy would still start and overwrite newer data.
+        if self.startup_task is not None and not self.startup_task.done():
+            self.startup_task.cancel()
         if self.save_task is not None and not self.save_task.done():
             self.save_task.cancel()
-        if self.save_dirty:
+            await asyncio.gather(self.save_task, return_exceptions=True)
+        if self.save_dirty and self.initialized:
             await self._flush_save()
 
     async def _startup(self) -> None:
@@ -331,7 +346,8 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
         if not self.initialized:
             return
         actasks = []
-        for gid, conf in self.db.configs.items():
+        # Copies: closing a ticket changes these dicts, and an error here would stop the loop for good.
+        for gid, conf in list(self.db.configs.items()):
             guild = self.bot.get_guild(gid)
             if not guild:
                 continue
@@ -341,11 +357,11 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             opened = conf.opened
             if not opened:
                 continue
-            for uid, tickets in opened.items():
+            for uid, tickets in list(opened.items()):
                 member = guild.get_member(uid)
                 if not member:
                     continue
-                for channel_id, ticket in tickets.items():
+                for channel_id, ticket in list(tickets.items()):
                     has_response = ticket.has_response
                     if has_response and channel_id not in self.valid:
                         self.valid.append(channel_id)
@@ -357,7 +373,11 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
                         continue
                     now = datetime.datetime.now().astimezone()
                     opened_on = ticket.opened
-                    hastyped = await ticket_owner_hastyped(channel, member)
+                    try:
+                        hastyped = await ticket_owner_hastyped(channel, member)
+                    except discord.HTTPException as e:
+                        log.warning(f"Failed to check ticket {channel_id} in {guild.name}: {e}")
+                        continue
                     if hastyped and channel_id not in self.valid:
                         self.valid.append(channel_id)
                         continue
@@ -369,7 +389,8 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
                             "If you do not respond to this ticket "
                             "within the next 20 minutes it will be closed automatically."
                         )
-                        await channel.send(f"{member.mention}\n{warning}")
+                        with contextlib.suppress(discord.HTTPException):
+                            await channel.send(f"{member.mention}\n{warning}")
                         continue
                     elif td < inactive:
                         continue

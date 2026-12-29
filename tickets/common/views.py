@@ -226,7 +226,7 @@ class CloseView(View):
                 ephemeral=True,
             )
         panel_name = conf.opened[self.owner_id][self.channel.id].panel
-        requires_reason = conf.panels[panel_name].close_reason
+        requires_reason = conf.panel_or_default(panel_name).close_reason
         reason = None
         if requires_reason:
             modal = CloseReasonModal()
@@ -315,14 +315,18 @@ class SupportButton(Button):
         self.mock_user: discord.Member | None = mock_user
 
     async def callback(self, interaction: Interaction):
+        reserved: list[tuple[int, int]] = []
         try:
-            await self.create_ticket(interaction)
+            await self.create_ticket(interaction, reserved)
         except Exception as e:
             guild = interaction.guild.name
             user = self.mock_user.name if self.mock_user else interaction.user.name
             log.exception(f"Failed to create ticket in {guild} for {user}", exc_info=e)
+        finally:
+            for key in reserved:
+                self.view.cog.opening_tickets.discard(key)
 
-    async def create_ticket(self, interaction: Interaction):
+    async def create_ticket(self, interaction: Interaction, reserved: list[tuple[int, int]]):
         guild: discord.Guild | None = interaction.guild
         user: discord.Member | None = self.mock_user or guild.get_member(interaction.user.id) if guild else None
         if not isinstance(interaction.channel, discord.TextChannel) or not guild:
@@ -452,6 +456,17 @@ class SupportButton(Button):
                 answers[question] = answer
 
             add_ticket_answer_fields(form_embed, answers)
+
+        # Check again: with several forms open, or a double click, the limit could be bypassed.
+        key = (guild.id, uid)
+        opening = self.view.cog.opening_tickets
+        if key in opening or conf.max_tickets <= len(conf.opened.get(uid, {})):
+            txt = _("You have the maximum amount of tickets opened already!{}").format("")
+            if interaction.response.is_done():
+                return await interaction.followup.send(txt, ephemeral=True)
+            return await interaction.response.send_message(txt, ephemeral=True)
+        opening.add(key)
+        reserved.append(key)
 
         open_txt = _("Your ticket is being created, one moment...")
         if modal:

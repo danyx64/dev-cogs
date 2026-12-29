@@ -3,7 +3,7 @@
   "description": "Welcome personalizzabile per Red-DiscordBot con immagine automatica: sfondo configurabile, avatar circolare autocentrato, testo immagine adattivo e messaggio Discord con placeholder.",
   "short": "Welcome con immagine dinamica e placeholder",
   "install_msg": "Welcome installato. Usa `[p]welcome setchannel ID`, `[p]welcome background URL` (o allega un'immagine), `[p]welcome imagemessage ...`, `[p]welcome message ...`, `[p]welcome enable` e `[p]welcome usage`.",
-  "requirements": ["Pillow>=10.0.0", "aiohttp>=3.8.0"],
+  "requirements": ["Pillow>=10.3.0", "aiohttp>=3.8.0"],
   "tags": ["welcome", "benvenuto", "join", "image", "avatar", "italiano"],
   "type": "COG",
   "end_user_data_statement": "Questo cog salva solo la configurazione del server necessaria al welcome; non archivia dati personali dei membri."
