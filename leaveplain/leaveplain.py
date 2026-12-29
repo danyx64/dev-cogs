@@ -1,5 +1,16 @@
+import re
+
 import discord
 from redbot.core import Config, commands
+from .admin_check import admin_only
+
+
+VARIABLE_RE = re.compile(r"\{([^{}]*)\}")
+
+
+def _render(template, **values):
+    """Sostituisce le variabili senza str.format; KeyError se una non esiste."""
+    return VARIABLE_RE.sub(lambda m: str(values[m[1]]), template)
 
 
 class LeavePlain(commands.Cog):
@@ -18,7 +29,7 @@ class LeavePlain(commands.Cog):
 
     @commands.group(name="leaveplain", aliases=["lp"], invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def leaveplain(self, ctx):
         """Configura gli avvisi testuali per i membri che escono."""
         await ctx.send_help()
@@ -74,13 +85,14 @@ class LeavePlain(commands.Cog):
     async def messaggio(self, ctx, *, message: str):
         """Imposta il testo. Variabili: {mention}, {name}, {display_name}, {id}."""
         try:
-            preview = message.format(
+            preview = _render(
+                message,
                 mention="@Utente",
                 name="utente",
                 display_name="Utente",
                 id="123456789",
             )
-        except (KeyError, ValueError, IndexError):
+        except KeyError:
             await ctx.send(
                 "❌ **Messaggio non valido.** Usa solamente queste variabili: "
                 "`{mention}`, `{name}`, `{display_name}`, `{id}`."
@@ -195,13 +207,14 @@ class LeavePlain(commands.Cog):
             return False, f"il canale con ID {data['channel_id']} non è stato trovato"
 
         try:
-            text = data["message"].format(
+            text = _render(
+                data["message"],
                 mention=member.mention,
                 name=str(member),
                 display_name=member.display_name,
                 id=member.id,
             )
-        except (KeyError, ValueError, IndexError):
+        except KeyError:
             text = f"👋 È uscito {member.mention} | {member} | ID: {member.id}"
 
         try:

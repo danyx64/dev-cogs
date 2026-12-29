@@ -7,6 +7,7 @@ import discord
 from discord.ext import tasks
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 PRIMARY_SOURCE = "https://api.discordquest.com/api/quests"
@@ -427,7 +428,7 @@ class QuestTracker(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @quest.command(name="setup")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_setup(self, ctx: commands.Context, channel: discord.TextChannel):
         await self.config.guild(ctx.guild).channel_id.set(channel.id)
         await self.config.guild(ctx.guild).enabled.set(True)
@@ -436,25 +437,25 @@ class QuestTracker(commands.Cog):
         await ctx.send(f"✅ QuestTracker attivato in {channel.mention}. Quest attive registrate: **{count}**.")
 
     @quest.command(name="canale")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_channel(self, ctx: commands.Context, channel: discord.TextChannel):
         await self.config.guild(ctx.guild).channel_id.set(channel.id)
         await ctx.send(f"✅ Canale Quest impostato su {channel.mention}.")
 
     @quest.command(name="ruolo")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_role(self, ctx: commands.Context, role: discord.Role):
         await self.config.guild(ctx.guild).role_id.set(role.id)
         await ctx.send(f"✅ Ruolo Quest impostato su {role.mention}.")
 
     @quest.command(name="noruolo", aliases=["ruolooff"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_no_role(self, ctx: commands.Context):
         await self.config.guild(ctx.guild).role_id.set(None)
         await ctx.send("✅ Ruolo Quest rimosso.")
 
     @quest.command(name="ping")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_ping(self, ctx: commands.Context, state: Optional[str] = None):
         conf = self.config.guild(ctx.guild)
         if state is None:
@@ -470,7 +471,7 @@ class QuestTracker(commands.Cog):
         await ctx.send("Usa `.quest ping on` oppure `.quest ping off`.")
 
     @quest.command(name="test", aliases=["preview", "anteprima"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_test(self, ctx: commands.Context):
         """Mostra la stessa grafica della notifica normale e il ruolo sotto l'embed."""
         async with ctx.typing():
@@ -495,14 +496,14 @@ class QuestTracker(commands.Cog):
         await ctx.send(embed=discord.Embed(title=f"🎯 Quest Discord attive: {len(active)}", description="\n".join(lines), colour=discord.Colour.blurple()))
 
     @quest.command(name="controlla", aliases=["check"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_check(self, ctx: commands.Context):
         async with ctx.typing():
             sent = await self._scan_guild(ctx.guild, force=True)
         await ctx.send(f"✅ Controllo completato. Nuove Quest pubblicate: **{sent}**.")
 
     @quest.command(name="on", aliases=["enable", "attiva"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_on(self, ctx: commands.Context):
         if not await self.config.guild(ctx.guild).channel_id():
             return await ctx.send("❌ Prima usa `.quest setup #canale`.")
@@ -510,7 +511,7 @@ class QuestTracker(commands.Cog):
         await ctx.send("✅ QuestTracker attivato.")
 
     @quest.command(name="off", aliases=["disable", "disattiva"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_off(self, ctx: commands.Context):
         await self.config.guild(ctx.guild).enabled.set(False)
         await ctx.send("⏸️ QuestTracker disattivato.")
@@ -534,17 +535,17 @@ class QuestTracker(commands.Cog):
         await ctx.send(f"QuestTracker **v{self.__version__}** — file principale `questtracker/questtracker.py`.")
 
     @quest.command(name="messaggio", aliases=["message", "testo"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_message(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await ctx.send("ℹ️ Il layout e fisso nel codice: niente TXT e niente template esterni.")
 
     @quest.command(name="titolo", aliases=["title"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_title(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await ctx.send("ℹ️ Il titolo e fisso nel codice: `Nuova Quest - <nome quest>`. ")
 
     @quest.command(name="footer")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_footer(self, ctx: commands.Context, *, testo: Optional[str] = None):
         await ctx.send("✅ Il footer e disattivato: dopo l'immagine finisce l'embed.")
 

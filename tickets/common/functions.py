@@ -17,6 +17,7 @@ from ..common.utils import (
     get_average_response_time,
     get_modal_field_length_bounds,
     is_within_working_hours,
+    render_ticket_name,
     update_active_overview,
 )
 from ..common.views import CloseView, LogView
@@ -466,7 +467,7 @@ class Functions(MixinMeta):
             "longdate": now.strftime("%m-%d-%Y"),
             "time": now.strftime("%I-%M-%p"),
         }
-        channel_name = name_fmt.format(**params) if name_fmt else user.name
+        channel_name = render_ticket_name(name_fmt, params) if name_fmt else user.name
         default_channel_name = f"{panel_name}-{num}"
         try:
             if panel.threads:

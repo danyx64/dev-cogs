@@ -10,6 +10,7 @@ import discord
 from discord import app_commands
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 CONFIG_IDENTIFIER = 927315640118477221
@@ -94,11 +95,6 @@ PLACEHOLDER_DESCRIPTIONS = {
     "guild": "nome del server",
     "server": "nome del server",
 }
-
-
-class _SafeFormatDict(dict):
-    def __missing__(self, key):
-        return "{" + key + "}"
 
 
 class SwearJar(commands.Cog):
@@ -371,10 +367,8 @@ class SwearJar(commands.Cog):
 
     @staticmethod
     def _format_reply(template: str, values: dict) -> str:
-        try:
-            return template.format_map(_SafeFormatDict(values))
-        except (ValueError, KeyError, IndexError):
-            return DEFAULT_REPLY.format_map(_SafeFormatDict(values))
+        # Niente str.format: `{count:>999999999}` esaurirebbe la memoria.
+        return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), template)
 
     @staticmethod
     def _validate_template(template: str) -> Optional[str]:
@@ -546,7 +540,7 @@ class SwearJar(commands.Cog):
 
     @commands.command(name="enable")
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def enable(self, ctx: commands.Context):
         """Attiva il rilevamento delle bestemmie nel server."""
         await self.config.guild(ctx.guild).enabled.set(True)
@@ -554,7 +548,7 @@ class SwearJar(commands.Cog):
 
     @commands.command(name="disable")
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def disable(self, ctx: commands.Context):
         """Disattiva il rilevamento delle bestemmie nel server."""
         await self.config.guild(ctx.guild).enabled.set(False)
@@ -562,7 +556,7 @@ class SwearJar(commands.Cog):
 
     @commands.command(name="reset")
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def reset_count(self, ctx: commands.Context, user_id: str):
         """Azzera il conteggio di un utente tramite ID Discord o menzione."""
         uid = self._extract_id(user_id)
@@ -575,7 +569,7 @@ class SwearJar(commands.Cog):
 
     @commands.command(name="setcount", aliases=["swearset"])
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def set_count(self, ctx: commands.Context, user_id: str, count: int):
         """Imposta manualmente il conteggio di un utente per correggere miscount."""
         uid = self._extract_id(user_id)
@@ -591,7 +585,7 @@ class SwearJar(commands.Cog):
 
     @commands.group(name="channel", invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def channel(self, ctx: commands.Context):
         """Configura dove SwearJar deve leggere i messaggi."""
         conf = self.config.guild(ctx.guild)
@@ -690,7 +684,7 @@ class SwearJar(commands.Cog):
 
     @commands.group(name="swear", invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def swear(self, ctx: commands.Context):
         """Gestisce le bestemmie complete aggiunte manualmente."""
         await ctx.send(
@@ -763,7 +757,7 @@ class SwearJar(commands.Cog):
 
     @commands.group(name="message", invoke_without_command=True)
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def message(self, ctx: commands.Context):
         """Configura il messaggio inviato quando viene rilevata una bestemmia."""
         current = await self.config.guild(ctx.guild).reply_message()

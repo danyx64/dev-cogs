@@ -2,6 +2,7 @@ import discord
 from redbot.core import commands
 
 from .hierarchyadmin_v2 import HierarchyAdmin as BaseHierarchyAdmin
+from .admin_check import admin_only
 
 
 class HierarchyAdmin(BaseHierarchyAdmin):
@@ -10,7 +11,7 @@ class HierarchyAdmin(BaseHierarchyAdmin):
     __version__ = "1.2.1"
 
     @BaseHierarchyAdmin.ha.command(name="candelete", aliases=["checkmessage", "messagedelete"])
-    @commands.admin_or_permissions(manage_messages=True)
+    @admin_only()
     async def ha_candelete(self, ctx: commands.Context, message_id: int, channel_id: int = None):
         """Controlla se puoi gestire/eliminare un messaggio: `.ha candelete MESSAGE_ID [CANALE_ID]`."""
         channel = ctx.channel

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 import discord
 from redbot.core import commands
+from .admin_check import is_admin_or_owner
 
 log = logging.getLogger("red.taakoscogs.invitetracker.dashboard")
 
@@ -54,7 +55,7 @@ class DashboardIntegration:
             return {
                 "status": 1,
                 "error_title": "Permessi insufficienti",
-                "error_message": "Servono Gestisci server, permessi admin di Red oppure accesso owner del bot.",
+                "error_message": "Serve il permesso Amministratore oppure essere owner del bot.",
             }
 
         notifications: list[dict[str, str]] = []
@@ -92,11 +93,7 @@ class DashboardIntegration:
         guild: discord.Guild,
     ) -> tuple[discord.Member | None, bool]:
         member = guild.get_member(user.id)
-        is_owner = user.id in getattr(self.bot, "owner_ids", set())
-        is_admin = member is not None and await self.bot.is_admin(member)
-        can_manage = is_owner or is_admin or (
-            member is not None and member.guild_permissions.manage_guild
-        )
+        can_manage = await is_admin_or_owner(self.bot, member or user)
         return member, can_manage
 
     @staticmethod

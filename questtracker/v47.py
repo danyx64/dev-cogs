@@ -4,6 +4,7 @@ import discord
 from redbot.core import commands
 
 from .v46 import QuestTracker as QuestTrackerV46
+from .admin_check import admin_only
 
 
 # Sostituiamo `.quest controlla` per mostrare anche gli errori di invio.
@@ -101,7 +102,7 @@ class QuestTracker(QuestTrackerV46):
         return sent
 
     @QuestTrackerV46.quest.command(name="controlla", aliases=["check"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_check(self, ctx: commands.Context):
         """Forza una scansione e mostra eventuali errori di invio."""
         async with ctx.typing():

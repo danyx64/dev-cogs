@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from .admin_check import admin_only
 
 
 ITALY_TZ = ZoneInfo("Europe/Rome")
@@ -178,21 +179,21 @@ class AgeGuard(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @ageguard.command(name="enable")
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def ag_enable(self, ctx: commands.Context):
         """Abilita AgeGuard nel server."""
         await self.config.guild(ctx.guild).enabled.set(True)
         await ctx.send("AgeGuard abilitato.")
 
     @ageguard.command(name="disable")
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def ag_disable(self, ctx: commands.Context):
         """Disabilita AgeGuard nel server."""
         await self.config.guild(ctx.guild).enabled.set(False)
         await ctx.send("AgeGuard disabilitato.")
 
     @ageguard.command(name="minage")
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def ag_minage(self, ctx: commands.Context, duration: str):
         """Imposta l'età minima account: es. `12h`, `3d`, `2w`."""
         seconds = self._parse_duration(duration)
@@ -204,7 +205,7 @@ class AgeGuard(commands.Cog):
         await ctx.send(f"Età minima impostata a **{self._format_duration(seconds)}**.")
 
     @ageguard.command(name="setchannel")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def ag_setchannel(self, ctx: commands.Context, channel_id: int):
         """Imposta il canale dove registrare i kick eseguiti da AgeGuard."""
         channel = ctx.guild.get_channel(channel_id)
@@ -217,7 +218,7 @@ class AgeGuard(commands.Cog):
         await ctx.send(f"Canale log impostato su {channel.mention} (`{channel.id}`).")
 
     @ageguard.group(name="message", invoke_without_command=True)
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def ag_message(self, ctx: commands.Context):
         """Visualizza e modifica i messaggi personalizzabili di AgeGuard."""
         await ctx.send_help(ctx.command)
@@ -273,7 +274,7 @@ class AgeGuard(commands.Cog):
         await ctx.send(embed=discord.Embed(title="Placeholder AgeGuard", description=text, colour=discord.Colour.blurple()))
 
     @ageguard.command(name="status")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def ag_status(self, ctx: commands.Context):
         """Mostra configurazione e stato attuale di AgeGuard."""
         data = await self.config.guild(ctx.guild).all()
@@ -285,7 +286,7 @@ class AgeGuard(commands.Cog):
         )
 
     @ageguard.command(name="history")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def ag_history(self, ctx: commands.Context, amount: int = 10):
         """Mostra gli ultimi account espulsi da AgeGuard."""
         amount = max(1, min(int(amount), 25))
@@ -308,7 +309,7 @@ class AgeGuard(commands.Cog):
             await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @ageguard.command(name="test")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def ag_test(self, ctx: commands.Context, user_id: int = None):
         """Controlla l'età di un membro senza espellerlo."""
         member = ctx.guild.get_member(user_id or ctx.author.id)

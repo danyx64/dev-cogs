@@ -6,6 +6,7 @@ import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
 from redbot.core.utils.views import ConfirmView
+from .admin_check import admin_only, is_admin_or_owner
 
 
 COUNTER_DEFAULTS = {
@@ -53,8 +54,8 @@ class CounterView(discord.ui.View):
         if interaction.user.id != self.author_id:
             await interaction.response.send_message("Questo pannello non e' tuo.", ephemeral=True)
             return False
-        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.manage_guild:
-            await interaction.response.send_message("Serve il permesso Gestisci server.", ephemeral=True)
+        if not await is_admin_or_owner(self.cog.bot, interaction.user):
+            await interaction.response.send_message("Serve il permesso Amministratore.", ephemeral=True)
             return False
         return True
 
@@ -298,7 +299,7 @@ class MemberCounter(commands.Cog):
         await ctx.send_help(ctx.command)
 
     @counter.command(name="menu")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_menu(self, ctx: commands.Context):
         """Apre il menu con pulsanti per attivare o disattivare i contatori."""
         counters = await self.config.guild(ctx.guild).counters()
@@ -318,14 +319,14 @@ class MemberCounter(commands.Cog):
         await ctx.send(embed=embed, view=CounterView(self, ctx.guild, ctx.author.id))
 
     @counter.command(name="setup")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_setup(self, ctx: commands.Context):
         """Crea la categoria dei contatori e apre il menu di configurazione."""
         await self._ensure_category(ctx.guild)
         await ctx.invoke(self.counter_menu)
 
     @counter.command(name="enable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_enable(self, ctx: commands.Context, counter_type: str):
         """Attiva un contatore: total, members oppure bots."""
         counter_type = counter_type.lower()
@@ -338,7 +339,7 @@ class MemberCounter(commands.Cog):
         await ctx.send(f"Contatore **{COUNTER_LABELS[counter_type]}** attivato.")
 
     @counter.command(name="disable")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_disable(self, ctx: commands.Context, counter_type: str):
         """Disattiva un contatore e rimuove il relativo canale."""
         counter_type = counter_type.lower()
@@ -351,7 +352,7 @@ class MemberCounter(commands.Cog):
         await ctx.send(f"Contatore **{COUNTER_LABELS[counter_type]}** disattivato.")
 
     @counter.command(name="name")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_name(self, ctx: commands.Context, counter_type: str, *, template: str):
         """Imposta il nome di un contatore. Usa {count} dove deve comparire il numero."""
         counter_type = counter_type.lower()
@@ -369,7 +370,7 @@ class MemberCounter(commands.Cog):
         await ctx.send(f"Nome **{COUNTER_LABELS[counter_type]}** impostato su `{template[:100]}`.")
 
     @counter.command(name="type")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_type(self, ctx: commands.Context, counter_type: str, channel_type: str):
         """Imposta il tipo di canale del contatore: voice oppure text."""
         counter_type = counter_type.lower()
@@ -399,7 +400,7 @@ class MemberCounter(commands.Cog):
         await ctx.send(f"**{COUNTER_LABELS[counter_type]}** ora usa un canale `{channel_type}`.")
 
     @counter.command(name="category")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_category(self, ctx: commands.Context, category: discord.CategoryChannel):
         """Imposta la categoria dove devono stare i canali contatore."""
         await self.config.guild(ctx.guild).category_id.set(category.id)
@@ -414,7 +415,7 @@ class MemberCounter(commands.Cog):
         await ctx.send(f"Categoria impostata su **{category.name}**.")
 
     @counter.command(name="update")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_update(self, ctx: commands.Context):
         """Forza subito l'aggiornamento di tutti i contatori."""
         await self.refresh_all(ctx.guild)
@@ -437,7 +438,7 @@ class MemberCounter(commands.Cog):
         await ctx.send("\n\n".join(lines))
 
     @counter.command(name="reset")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def counter_reset(self, ctx: commands.Context):
         """Elimina tutti i canali contatore e ripristina la configurazione iniziale."""
         view = ConfirmView(ctx.author, timeout=30)

@@ -6,6 +6,7 @@ import discord
 
 from . import tempvoice as tempvoice_module
 from .tempvoice import TempVoice, UserActionView
+from .admin_check import is_admin_or_owner
 
 log = logging.getLogger("red.danyx64.tempvoice")
 
@@ -273,9 +274,7 @@ tempvoice_module.TempVoicePanel = TempVoicePanel
 
 
 async def _admin_only(interaction: discord.Interaction) -> bool:
-    member = interaction.user
-    perms = getattr(member, "guild_permissions", None)
-    if perms and (perms.administrator or perms.manage_guild):
+    if await is_admin_or_owner(interaction.client, interaction.user):
         return True
     if interaction.response.is_done():
         await interaction.followup.send("Non hai i permessi per usare questo comando.", ephemeral=True)

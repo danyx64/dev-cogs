@@ -6,6 +6,7 @@ from redbot.core import commands
 
 from .questtracker import _canonical_key, _parse_iso, _quest_config
 from .v51 import QuestTracker as QuestTrackerV51
+from .admin_check import admin_only
 
 
 for _name in (
@@ -137,7 +138,7 @@ class QuestTracker(QuestTrackerV51):
         await conf.seen_keys.set(legacy[-500:])
 
     @QuestTrackerV51.quest.command(name="reinvia", aliases=["resend", "forza", "force"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_resend(self, ctx: commands.Context, quest_id: str):
         """Invia ESATTAMENTE l'ID richiesto, ignorando regione, dedupe e storico."""
         quest_id = str(quest_id).strip()
@@ -180,7 +181,7 @@ class QuestTracker(QuestTrackerV51):
         )
 
     @QuestTrackerV51.quest.command(name="cerca", aliases=["ispeziona", "inspect"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_lookup(self, ctx: commands.Context, quest_id: str):
         """Mostra verdetto dell'ID e, separatamente, verdetto dell'intera campagna."""
         quest_id = str(quest_id).strip()
@@ -233,7 +234,7 @@ class QuestTracker(QuestTrackerV51):
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     @QuestTrackerV51.quest.command(name="diagnostica", aliases=["debugquest", "regioni"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_diagnostics(self, ctx: commands.Context):
         async with ctx.typing():
             entries = await self._fetch_quests_live()

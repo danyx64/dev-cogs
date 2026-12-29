@@ -11,6 +11,7 @@ from redbot.core import commands
 from .questtracker import FALLBACK_SOURCE, PRIMARY_SOURCE, _parse_iso, _quest_config
 from .v42 import REGIONS_SOURCE
 from .v48 import QuestTracker as QuestTrackerV48
+from .admin_check import admin_only
 
 
 CURRENT_MIRROR_SOURCE = "https://raw.githubusercontent.com/xGustavvo/discord-api-tracker/main/quest.json"
@@ -338,7 +339,7 @@ class QuestTracker(QuestTrackerV48):
         await asyncio.sleep(5)
 
     @QuestTrackerV48.quest.command(name="cerca", aliases=["ispeziona", "inspect"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def quest_lookup(self, ctx: commands.Context, quest_id: str):
         """Controlla un ID Quest nelle fonti e spiega perche viene o non viene notificato."""
         quest_id = str(quest_id).strip()

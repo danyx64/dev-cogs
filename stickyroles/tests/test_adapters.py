@@ -88,7 +88,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
         src = (ROOT / 'stickyroles' / 'stickyroles.py').read_text()
         ast.parse(src)
         self.assertIn('@commands.group(name="sr"', src)
-        self.assertIn('@commands.admin_or_permissions(administrator=True)', src)
+        self.assertIn('@admin_only()', src)
         self.assertIn('register_member(**MEMBER_DEFAULTS)', src)
         self.assertIn('red_delete_data_for_user', src)
 

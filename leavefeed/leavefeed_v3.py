@@ -4,6 +4,7 @@ import discord
 from redbot.core import commands
 
 from .leavefeed import LeaveFeed as BaseLeaveFeed, LeaveFeedView
+from .admin_check import admin_only
 
 
 ITALY_TZ = ZoneInfo("Europe/Rome")
@@ -86,7 +87,7 @@ class LeaveFeed(BaseLeaveFeed):
             return False
 
     @BaseLeaveFeed.message_group.command(name="usage")
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def message_usage(self, ctx: commands.Context):
         """Mostra tutti i placeholder disponibili nei messaggi LeaveFeed."""
         await ctx.send(

@@ -14,6 +14,7 @@ from redbot.core.utils.mod import is_admin_or_superior
 from ..abc import MixinMeta
 from ..common.analytics import record_ticket_claimed
 from ..common.utils import can_close, close_ticket, get_ticket_owner
+from ..admin_check import admin_only
 
 LOADING = "https://i.imgur.com/l3p6EMX.gif"
 log = logging.getLogger("red.vrt.tickets.base")
@@ -114,7 +115,7 @@ class BaseCommands(MixinMeta):
 
     @commands.hybrid_command(name="escalate", description="Escalate a ticket to admins only")
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def escalate_ticket(self, ctx: commands.Context):
         """Escalate a ticket to admins only
 

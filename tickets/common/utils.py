@@ -53,6 +53,11 @@ def add_ticket_answer_fields(
             embed.add_field(name=field_name, value=chunk[:1024], inline=False)
 
 
+def render_ticket_name(template: str, params: dict[str, str]) -> str:
+    """Replace {placeholders} without str.format, whose width specs could exhaust memory."""
+    return re.sub(r"\{(\w+)\}", lambda m: params.get(m[1], m[0]), template)[:100]
+
+
 def get_modal_field_length_bounds(field: ModalField) -> tuple[int | None, int]:
     max_length = field.max_length if field.max_length is not None else 1024
     max_length = max(1, min(max_length, 1024))

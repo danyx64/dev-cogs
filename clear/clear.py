@@ -5,6 +5,7 @@ from typing import Optional
 import discord
 from redbot.core import app_commands, commands
 from redbot.core.bot import Red
+from .admin_check import is_admin_or_owner
 
 
 MAX_CLEAR_MESSAGES = 1000
@@ -23,16 +24,6 @@ class ChannelClear(commands.Cog):
     @staticmethod
     def _text_channel(channel) -> Optional[discord.TextChannel]:
         return channel if isinstance(channel, discord.TextChannel) else None
-
-    @staticmethod
-    def _member_can_manage_messages(channel: discord.TextChannel, member: discord.Member) -> bool:
-        permissions = channel.permissions_for(member)
-        return permissions.administrator or permissions.manage_messages
-
-    @staticmethod
-    def _member_can_manage_channel(channel: discord.TextChannel, member: discord.Member) -> bool:
-        permissions = channel.permissions_for(member)
-        return permissions.administrator or permissions.manage_channels
 
     @staticmethod
     def _bot_can_clear(channel: discord.TextChannel) -> bool:
@@ -99,8 +90,8 @@ class ChannelClear(commands.Cog):
         if channel is None or not isinstance(ctx.author, discord.Member):
             return
 
-        if not self._member_can_manage_messages(channel, ctx.author):
-            return await self._prefix_notice(channel, "❌ Ti serve il permesso **Gestisci messaggi**.")
+        if not await is_admin_or_owner(self.bot, ctx.author):
+            return await self._prefix_notice(channel, "❌ Ti serve il permesso **Amministratore**.")
         if not self._bot_can_clear(channel):
             return await self._prefix_notice(
                 channel,
@@ -131,8 +122,8 @@ class ChannelClear(commands.Cog):
         if channel is None or not isinstance(ctx.author, discord.Member):
             return
 
-        if not self._member_can_manage_channel(channel, ctx.author):
-            return await self._prefix_notice(channel, "❌ Ti serve il permesso **Gestisci canali**.")
+        if not await is_admin_or_owner(self.bot, ctx.author):
+            return await self._prefix_notice(channel, "❌ Ti serve il permesso **Amministratore**.")
         if not self._bot_can_recreate(channel):
             return await self._prefix_notice(channel, "❌ Mi serve il permesso **Gestisci canali**.")
 
@@ -154,8 +145,8 @@ class ChannelClear(commands.Cog):
         if channel is None or not isinstance(ctx.author, discord.Member):
             return
 
-        if not self._member_can_manage_messages(channel, ctx.author):
-            return await self._prefix_notice(channel, "❌ Ti serve il permesso **Gestisci messaggi**.")
+        if not await is_admin_or_owner(self.bot, ctx.author):
+            return await self._prefix_notice(channel, "❌ Ti serve il permesso **Amministratore**.")
         if not self._bot_can_clear(channel):
             return await self._prefix_notice(
                 channel,
@@ -184,7 +175,7 @@ class ChannelClear(commands.Cog):
 
     @app_commands.command(name="clear", description="Cancella gli ultimi messaggi del canale.")
     @app_commands.describe(numero="Numero di messaggi da cancellare")
-    @app_commands.default_permissions(manage_messages=True)
+    @app_commands.default_permissions(administrator=True)
     @app_commands.guild_only()
     async def slash_clear(
         self,
@@ -199,9 +190,9 @@ class ChannelClear(commands.Cog):
                 ephemeral=True,
             )
 
-        if not self._member_can_manage_messages(channel, member):
+        if not await is_admin_or_owner(self.bot, member):
             return await interaction.response.send_message(
-                "❌ Ti serve il permesso **Gestisci messaggi**.",
+                "❌ Ti serve il permesso **Amministratore**.",
                 ephemeral=True,
             )
         if not self._bot_can_clear(channel):
@@ -226,7 +217,7 @@ class ChannelClear(commands.Cog):
         )
 
     @app_commands.command(name="clearall", description="Ricrea il canale corrente e azzera tutta la cronologia.")
-    @app_commands.default_permissions(manage_channels=True)
+    @app_commands.default_permissions(administrator=True)
     @app_commands.guild_only()
     async def slash_clearall(self, interaction: discord.Interaction):
         channel = self._text_channel(interaction.channel)
@@ -237,9 +228,9 @@ class ChannelClear(commands.Cog):
                 ephemeral=True,
             )
 
-        if not self._member_can_manage_channel(channel, member):
+        if not await is_admin_or_owner(self.bot, member):
             return await interaction.response.send_message(
-                "❌ Ti serve il permesso **Gestisci canali**.",
+                "❌ Ti serve il permesso **Amministratore**.",
                 ephemeral=True,
             )
         if not self._bot_can_recreate(channel):

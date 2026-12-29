@@ -19,6 +19,7 @@ from redbot.core import Config, commands
 from redbot.core.utils.chat_formatting import box, pagify
 
 from .dashboard_integration import DashboardIntegration
+from .admin_check import admin_only
 
 if TYPE_CHECKING:
     from redbot.core.bot import Red
@@ -563,7 +564,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         await self._send_settings(ctx)
 
     @invitetracker.command(name="setup", aliases=["configura", "imposta"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_setup(
         self,
         ctx: commands.Context,
@@ -591,7 +592,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         )
 
     @invitetracker.command(name="enable", aliases=["attiva", "on"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_enable(
         self,
         ctx: commands.Context,
@@ -611,7 +612,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         )
 
     @invitetracker.command(name="disable", aliases=["disattiva", "off"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_disable(self, ctx: commands.Context) -> None:
         """Disattiva il tracciamento inviti."""
         assert ctx.guild is not None
@@ -619,7 +620,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         await ctx.send("⏸️ InviteTracker disattivato.")
 
     @invitetracker.command(name="channel", aliases=["canale"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_channel(
         self,
         ctx: commands.Context,
@@ -636,7 +637,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         await ctx.send(f"✅ I log degli inviti verranno inviati in {channel.mention}.")
 
     @invitetracker.command(name="clearchannel", aliases=["rimuovicanale", "nokanale"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_clear_channel(self, ctx: commands.Context) -> None:
         """Rimuove il canale dei log inviti."""
         assert ctx.guild is not None
@@ -644,7 +645,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         await ctx.send("✅ Canale log inviti rimosso.")
 
     @invitetracker.command(name="fakeage", aliases=["etafake", "sogliafake"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_fake_age(self, ctx: commands.Context, hours: int) -> None:
         """Imposta in ore la soglia per considerare fake un nuovo account. 0 disattiva."""
         assert ctx.guild is not None
@@ -656,7 +657,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         await ctx.send(f"✅ Soglia join fake impostata a **{value} ore**.")
 
     @invitetracker.command(name="includebots", aliases=["includibot", "bot"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_include_bots(
         self,
         ctx: commands.Context,
@@ -670,7 +671,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         )
 
     @invitetracker.command(name="refresh", aliases=["aggiorna", "ricarica"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_refresh(self, ctx: commands.Context) -> None:
         """Aggiorna la cache degli inviti correnti da Discord."""
         assert ctx.guild is not None
@@ -684,7 +685,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
         )
 
     @invitetracker.command(name="resetstats", aliases=["resetstatistiche", "azzera"])
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     async def invitetracker_reset_stats(
         self,
         ctx: commands.Context,
@@ -903,7 +904,7 @@ class InviteTracker(DashboardIntegration, commands.Cog):
 
     @invites.command(name="export", aliases=["esporta"])
     @commands.guild_only()
-    @commands.admin_or_permissions(manage_guild=True)
+    @admin_only()
     @commands.bot_has_permissions(attach_files=True)
     async def invites_export(self, ctx: commands.Context) -> None:
         """Esporta i record membri/inviti in CSV."""

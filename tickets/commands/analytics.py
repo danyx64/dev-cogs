@@ -15,6 +15,7 @@ from ..common.models import (
     get_staff_stats_for_timespan,
     get_user_stats_for_timespan,
 )
+from ..admin_check import admin_only
 
 log = logging.getLogger("red.vrt.tickets.analytics")
 _ = Translator("TicketsAnalytics", __file__)
@@ -64,7 +65,7 @@ class AnalyticsCommands(MixinMeta):
 
     @commands.group(name="ticketstats", aliases=["tstats"])
     @commands.guild_only()
-    @commands.admin_or_permissions(administrator=True)
+    @admin_only()
     async def ticketstats(self, ctx: commands.Context):
         """View ticket analytics and statistics."""
         pass
