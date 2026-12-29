@@ -34,7 +34,7 @@ class BaseCommands(MixinMeta):
             return await ctx.send(_("This is not a ticket channel, or it has been removed from config"))
 
         panel_name = opened[owner_id][ctx.channel.id].panel
-        panel_roles = conf.panels[panel_name].roles
+        panel_roles = conf.panel_or_default(panel_name).roles
         user_roles = [r.id for r in ctx.author.roles]
 
         support_roles = [i[0] for i in conf.support_roles]
@@ -79,7 +79,7 @@ class BaseCommands(MixinMeta):
             return await ctx.send(_("This is not a ticket channel, or it has been removed from config"))
 
         panel_name = opened[owner_id][ctx.channel.id].panel
-        panel_roles = conf.panels[panel_name].roles
+        panel_roles = conf.panel_or_default(panel_name).roles
         user_roles = [r.id for r in ctx.author.roles]
 
         support_roles = [i[0] for i in conf.support_roles]

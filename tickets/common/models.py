@@ -449,6 +449,10 @@ class GuildSettings(Base):
         """Check if a panel is excluded from analytics tracking"""
         return panel_name.lower() in self.analytics_blacklist
 
+    def panel_or_default(self, name: str) -> "Panel":
+        """The panel, or an empty one if it was deleted while its tickets are still open."""
+        return self.panels.get(name) or Panel()
+
     def is_support_staff(self, member: discord.Member, panel: Panel | None = None) -> bool:
         """Check if member is support staff (global or panel-specific)"""
         member_role_ids = {r.id for r in member.roles}

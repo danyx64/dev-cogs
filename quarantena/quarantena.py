@@ -103,8 +103,8 @@ class Quarantena(commands.Cog):
             self._sweeping.discard(key)
 
     async def check_message(self, message):
-        if not message.guild or not isinstance(message.author, discord.Member):
-            return
+        if not message.guild or not isinstance(message.author, discord.Member) or message.author.bot:
+            return  # Altrimenti il bot eliminerebbe le proprie risposte, come la lista delle parole.
         data = await self.config.guild(message.guild).all()
         if data["enabled"] and self.matches(message.content, data["words"]):
             # Delete the violating message immediately, even if the user

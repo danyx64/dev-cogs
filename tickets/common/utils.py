@@ -30,6 +30,8 @@ _ = Translator("Tickets", __file__)
 
 
 DM_FILESIZE_LIMIT = 8 * 1024 * 1024
+# Attachments are kept in memory while closing: beyond this only their link is saved.
+MAX_TRANSCRIPT_DOWNLOAD = 100 * 1024 * 1024
 
 
 def add_ticket_answer_fields(
@@ -349,7 +351,7 @@ async def can_close(
         return False
 
     panel_name = conf.opened[owner_id][channel.id].panel
-    panel_roles = conf.panels[panel_name].roles
+    panel_roles = conf.panel_or_default(panel_name).roles
     user_roles = [r.id for r in author.roles]
 
     support_roles = [i[0] for i in conf.support_roles]
@@ -487,6 +489,26 @@ async def close_ticket(
         closedby: User ID of who closed the ticket
         cog: The Tickets cog instance
     """
+    # Two people pressing Close together would send the transcript twice.
+    if channel.id in cog.closing_tickets:
+        return
+    cog.closing_tickets.add(channel.id)
+    try:
+        await _close_ticket(bot, member, guild, channel, conf, reason, closedby, cog)
+    finally:
+        cog.closing_tickets.discard(channel.id)
+
+
+async def _close_ticket(
+    bot: Red,
+    member: discord.Member | discord.User,
+    guild: discord.Guild,
+    channel: discord.TextChannel | discord.Thread,
+    conf: "GuildSettings",
+    reason: str | None,
+    closedby: int,
+    cog: "MixinMeta",
+) -> None:
     opened = conf.opened
     if not opened:
         return
@@ -500,7 +522,7 @@ async def close_ticket(
     ticket = opened[uid][cid]
     pfp = ticket.pfp
     panel_name = ticket.panel
-    panel = conf.panels[panel_name]
+    panel = conf.panel_or_default(panel_name)
 
     if not channel.permissions_for(guild.me).manage_channels and isinstance(channel, discord.TextChannel):
         await channel.send(_("I am missing the `Manage Channels` permission to close this ticket!"))
@@ -602,6 +624,7 @@ async def close_ticket(
                     buffer.write(_("Question: {}\nResponse: {}\n").format(q, a))
 
         filenames = defaultdict(int)
+        downloaded = 0
         for msg in history:
             if msg.author.bot:
                 continue
@@ -611,14 +634,25 @@ async def close_ticket(
             att: list[discord.Attachment] = []
             for i in msg.attachments:
                 att.append(i)
-                if i.size < guild.filesize_limit and (not is_thread or conf.thread_close):
+                if (
+                    i.size < guild.filesize_limit
+                    and downloaded + i.size <= MAX_TRANSCRIPT_DOWNLOAD
+                    and (not is_thread or conf.thread_close)
+                ):
+                    downloaded += i.size
                     filenames[i.filename] += 1
                     if filenames[i.filename] > 1:
                         # Increment filename count to avoid overwriting
                         p = Path(i.filename)
                         i.filename = f"{p.stem}_{filenames[i.filename]}{p.suffix}"
 
-                    files.append({"filename": i.filename, "content": await i.read(), "url": i.url})
+                    try:
+                        content = await i.read()
+                    except discord.HTTPException as e:
+                        # A deleted attachment must not prevent the ticket from closing.
+                        log.warning(f"Failed to download {i.filename}: {e}")
+                        continue
+                    files.append({"filename": i.filename, "content": content, "url": i.url})
 
             if msg.content:
                 line = f"{msg.created_at.strftime('%m-%d-%Y %I:%M:%S %p')} - {msg.author.name}: {msg.content}\n"
