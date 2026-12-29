@@ -164,6 +164,14 @@ class SwearJar(commands.Cog):
         except OSError:
             return list(fallback)
 
+    def _shipped_words(self, key: str) -> List[str]:
+        """Le parole distribuite con il cog."""
+        name, defaults = {
+            "deities": (self.deities_file.name, DEFAULT_DEITIES),
+            "profanities": (self.profanities_file.name, DEFAULT_PROFANITIES),
+        }[key]
+        return self._read_dictionary_file(self.base_path / name, defaults)
+
     async def _prepare_dictionary_files(self):
         """Crea i dizionari la prima volta, poi aggiunge solo le parole nuove del cog."""
         guilds = await self.config.all_guilds()
@@ -172,7 +180,7 @@ class SwearJar(commands.Cog):
                 ("deities", self.deities_file, DEFAULT_DEITIES),
                 ("profanities", self.profanities_file, DEFAULT_PROFANITIES),
             ):
-                shipped = self._read_dictionary_file(self.base_path / path.name, defaults)
+                shipped = self._shipped_words(key)
                 if path.exists():
                     words = self._read_dictionary_file(path, defaults)
                     known = bundled.get(key, shipped)

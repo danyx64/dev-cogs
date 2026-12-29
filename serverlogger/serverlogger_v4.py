@@ -231,7 +231,7 @@ class ServerLogger(BaseServerLogger):
         category = self._category_for_action(action)
         if not settings.get(category, True):
             return
-        await super()._emit(
+        return await super()._emit(
             guild,
             action,
             staffer=staffer,
