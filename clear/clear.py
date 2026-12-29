@@ -3,9 +3,9 @@ from __future__ import annotations
 from typing import Optional
 
 import discord
-from redbot.core import app_commands, commands
+from redbot.core import Config, app_commands, commands
 from redbot.core.bot import Red
-from .admin_check import is_admin_or_owner
+from .admin_check import admin_only, is_admin_or_owner
 
 
 MAX_CLEAR_MESSAGES = 1000
@@ -16,10 +16,23 @@ class ChannelClear(commands.Cog):
     """Pulisce i canali con comandi testuali e slash."""
 
     __author__ = "danyx64"
-    __version__ = "1.0.0"
+    __version__ = "1.1.0"
 
     def __init__(self, bot: Red):
         self.bot = bot
+        self.config = Config.get_conf(self, identifier=580417263905118, force_registration=True)
+        self.config.register_guild(clear_roles=[])
+
+    async def red_delete_data_for_user(self, **kwargs):
+        # Salviamo solo ID di ruoli, nessun dato degli utenti.
+        return
+
+    async def _can_clear(self, member: discord.Member) -> bool:
+        """Admin, owner del bot o membro con un ruolo autorizzato: vale solo per clear."""
+        if await is_admin_or_owner(self.bot, member):
+            return True
+        allowed = set(await self.config.guild(member.guild).clear_roles())
+        return any(role.id in allowed for role in member.roles)
 
     @staticmethod
     def _text_channel(channel) -> Optional[discord.TextChannel]:
@@ -90,8 +103,8 @@ class ChannelClear(commands.Cog):
         if channel is None or not isinstance(ctx.author, discord.Member):
             return
 
-        if not await is_admin_or_owner(self.bot, ctx.author):
-            return await self._prefix_notice(channel, "❌ Ti serve il permesso **Amministratore**.")
+        if not await self._can_clear(ctx.author):
+            return await self._prefix_notice(channel, "❌ Ti serve **Amministratore** o un ruolo autorizzato.")
         if not self._bot_can_clear(channel):
             return await self._prefix_notice(
                 channel,
@@ -169,13 +182,55 @@ class ChannelClear(commands.Cog):
         )
 
     # ------------------------------------------------------------------
+    # RUOLI AUTORIZZATI A .clear E /clear (non a clearall e clearuser)
+    # ------------------------------------------------------------------
+
+    @commands.group(name="clearset", invoke_without_command=True)
+    @commands.guild_only()
+    @admin_only()
+    async def clearset(self, ctx: commands.Context):
+        """Sceglie i ruoli che possono usare .clear e /clear."""
+        await ctx.send_help(ctx.command)
+
+    @clearset.command(name="add", aliases=["aggiungi"])
+    async def clearset_add(self, ctx: commands.Context, *, ruolo: discord.Role):
+        """Autorizza un ruolo. Esempio: .clearset add @Helper"""
+        if ruolo.is_default():
+            return await ctx.send("❌ Non puoi autorizzare @everyone.", allowed_mentions=discord.AllowedMentions.none())
+        async with self.config.guild(ctx.guild).clear_roles() as roles:
+            if ruolo.id not in roles:
+                roles.append(ruolo.id)
+        await ctx.send(
+            f"✅ {ruolo.mention} può usare `.clear` e `/clear`.",
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    @clearset.command(name="remove", aliases=["rimuovi"])
+    async def clearset_remove(self, ctx: commands.Context, *, ruolo: discord.Role):
+        """Toglie l'autorizzazione a un ruolo."""
+        async with self.config.guild(ctx.guild).clear_roles() as roles:
+            if ruolo.id in roles:
+                roles.remove(ruolo.id)
+        await ctx.send(
+            f"✅ {ruolo.mention} non è più autorizzato.",
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    @clearset.command(name="list", aliases=["lista"])
+    async def clearset_list(self, ctx: commands.Context):
+        """Mostra i ruoli autorizzati."""
+        roles = [ctx.guild.get_role(role_id) for role_id in await self.config.guild(ctx.guild).clear_roles()]
+        text = "\n".join(role.mention for role in roles if role) or "Nessuno: solo admin e owner del bot."
+        await ctx.send(f"**Ruoli autorizzati a clear**\n{text}", allowed_mentions=discord.AllowedMentions.none())
+
+    # ------------------------------------------------------------------
     # COMANDI SLASH: SOLO /clear e /clearall
     # Le risposte sono sempre ephemeral, quindi non sporcano il canale.
     # ------------------------------------------------------------------
 
     @app_commands.command(name="clear", description="Cancella gli ultimi messaggi del canale.")
     @app_commands.describe(numero="Numero di messaggi da cancellare")
-    @app_commands.default_permissions(administrator=True)
+    # Visibile a tutti: Discord non conosce i ruoli autorizzati, il controllo e' in _can_clear.
     @app_commands.guild_only()
     async def slash_clear(
         self,
@@ -190,9 +245,9 @@ class ChannelClear(commands.Cog):
                 ephemeral=True,
             )
 
-        if not await is_admin_or_owner(self.bot, member):
+        if not await self._can_clear(member):
             return await interaction.response.send_message(
-                "❌ Ti serve il permesso **Amministratore**.",
+                "❌ Ti serve **Amministratore** o un ruolo autorizzato.",
                 ephemeral=True,
             )
         if not self._bot_can_clear(channel):
