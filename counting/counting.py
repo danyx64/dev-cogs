@@ -17,7 +17,7 @@ class Counting(commands.Cog):
     """Counting semplice: niente reset sugli errori, niente doppi turni consecutivi."""
 
     __author__ = "danyx64"
-    __version__ = "1.1.0"
+    __version__ = "1.2.0"
 
     def __init__(self, bot: Red):
         self.bot = bot
@@ -110,16 +110,18 @@ class Counting(commands.Cog):
             await self.config.guild(message.guild).count.set(expected)
             await self.config.guild(message.guild).last_user_id.set(message.author.id)
 
-            reaction = str(settings.get("reaction") or "✅")
-            try:
-                await message.add_reaction(reaction)
-            except (discord.Forbidden, discord.NotFound, discord.HTTPException, TypeError):
-                # Il conteggio rimane valido anche se Discord rifiuta la reazione.
-                pass
+        # Fuori dal lock: le reazioni sono lente e fermerebbero i numeri successivi.
+        reaction = str(settings.get("reaction") or "✅")
+        try:
+            await message.add_reaction(reaction)
+        except (discord.Forbidden, discord.NotFound, discord.HTTPException, TypeError):
+            # Il conteggio rimane valido anche se Discord rifiuta la reazione.
+            pass
 
     @commands.Cog.listener()
     async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
-        if payload.guild_id is None or "content" not in payload.data:
+        # Senza edited_timestamp non e' una modifica del testo ma, ad esempio, un messaggio fissato.
+        if payload.guild_id is None or not payload.data.get("edited_timestamp"):
             return
 
         guild = self.bot.get_guild(payload.guild_id)

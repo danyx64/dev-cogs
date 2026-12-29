@@ -380,10 +380,28 @@ async def setup(bot):
     cog._sync_task = asyncio.create_task(_sync_when_ready(bot))
 
 
+async def _clean_rooms(bot):
+    """Elimina le vocali rimaste vuote mentre il bot era spento."""
+    cog = bot.get_cog("TempVoice")
+    if cog is None:
+        return
+    for guild in list(bot.guilds):
+        if guild.unavailable:
+            continue
+        for channel_id in list(await cog.config.guild(guild).rooms()):
+            channel = guild.get_channel(int(channel_id))
+            if channel is None:
+                async with cog.config.guild(guild).rooms() as rooms:
+                    rooms.pop(channel_id, None)
+            elif not channel.members:
+                await cog.delete_room(channel)
+
+
 async def _sync_when_ready(bot):
     try:
         await bot.wait_until_red_ready()
         await bot.tree.red_check_enabled()
+        await _clean_rooms(bot)
         synced = await bot.tree.sync()
         log.info("Slash sincronizzati dopo l'avvio: %s comandi.", len(synced))
     except asyncio.CancelledError:

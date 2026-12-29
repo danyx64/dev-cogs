@@ -147,6 +147,7 @@ class TempVoice(commands.Cog):
 
     def __init__(self, bot: Red):
         self.bot = bot
+        self._creating = set()
         self.config = Config.get_conf(self, identifier=513702889314221607, force_registration=True)
         self.config.register_guild(
             enabled=False,
@@ -399,11 +400,15 @@ class TempVoice(commands.Cog):
                     await member.move_to(existing, reason="TempVoice existing room")
                 except discord.HTTPException:
                     pass
-            else:
+            elif member.id not in self._creating:
+                # Uscire e rientrare in fretta creava due stanze.
+                self._creating.add(member.id)
                 try:
                     await self.create_room(member)
                 except (discord.Forbidden, discord.HTTPException):
                     pass
+                finally:
+                    self._creating.discard(member.id)
 
         if before.channel and isinstance(before.channel, discord.VoiceChannel) and await self.room_info(before.channel):
             if not before.channel.members:

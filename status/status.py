@@ -1,5 +1,6 @@
 import asyncio
 import random
+import time
 
 import discord
 from redbot.core import Config, commands
@@ -10,7 +11,7 @@ class Status(commands.Cog):
     """Gestisce tutti gli status del bot: normali, streaming, ordine/random, durate e placeholder dinamici."""
 
     __author__ = "danyx64"
-    __version__ = "1.4.0"
+    __version__ = "1.5.0"
 
     VALID_TYPES = {"playing", "watching", "listening", "streaming", "custom"}
 
@@ -31,6 +32,8 @@ class Status(commands.Cog):
         self._last_random_index = None
         self._active_entry = None
         self._presence_refresh_task = None
+        self._presence_dirty = False
+        self._last_presence = 0.0
         self._member_guild_id = None
 
     async def cog_load(self):
@@ -144,6 +147,7 @@ class Status(commands.Cog):
 
     async def _apply_entry(self, entry):
         activity = await self._activity_from_entry(entry)
+        self._last_presence = time.monotonic()
         await self.bot.change_presence(activity=activity)
 
     async def _refresh_current_presence(self):
@@ -154,14 +158,18 @@ class Status(commands.Cog):
 
     def _schedule_presence_refresh(self):
         # Un solo refresh pendente: tutti gli eventi ravvicinati vengono accorpati.
+        self._presence_dirty = True
         if self._presence_refresh_task is None or self._presence_refresh_task.done():
             self._presence_refresh_task = asyncio.create_task(self._debounced_presence_refresh())
 
     async def _debounced_presence_refresh(self):
         try:
-            # Evita di martellare change_presence quando entrano/escono piu utenti insieme.
-            await asyncio.sleep(5)
-            await self._refresh_current_presence()
+            # Discord accetta 5 cambi di presenza ogni 20 secondi: il primo parte quasi
+            # subito, i successivi a 5 secondi l'uno dall'altro.
+            while self._presence_dirty:
+                await asyncio.sleep(max(0.5, self._last_presence + 5 - time.monotonic()))
+                self._presence_dirty = False
+                await self._refresh_current_presence()
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -191,10 +199,11 @@ class Status(commands.Cog):
 
         while True:
             try:
+                # Prima di leggere la config: una modifica successiva deve risvegliare il ciclo.
+                self._wake.clear()
                 data = await self.config.all()
                 if not data.get("enabled") or not data.get("statuses"):
                     self._active_entry = None
-                    self._wake.clear()
                     try:
                         await asyncio.wait_for(self._wake.wait(), timeout=30)
                     except asyncio.TimeoutError:
@@ -219,7 +228,6 @@ class Status(commands.Cog):
                 duration = int(entry.get("duration") or data.get("default_duration") or 60)
                 duration = max(5, min(duration, 86400))
 
-                self._wake.clear()
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=duration)
                 except asyncio.TimeoutError:

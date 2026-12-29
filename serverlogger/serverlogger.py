@@ -32,12 +32,24 @@ class ServerLogger(commands.Cog):
         self._db_path: Path = cog_data_path(self) / "serverlogs.sqlite3"
         self._db_lock = asyncio.Lock()
         self._audit_cache: Dict[Tuple[int, int, str], Tuple[datetime, Optional[int]]] = {}
+        self._db: Optional[sqlite3.Connection] = None
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self._db_path)
-        connection.row_factory = sqlite3.Row
-        return connection
+        # Una sola connessione, usata sotto _db_lock: riaprirla a ogni messaggio era lento
+        # e faceva perdere le PRAGMA, che valgono per connessione.
+        if self._db is None:
+            self._db = sqlite3.connect(self._db_path, check_same_thread=False, timeout=30)
+            self._db.row_factory = sqlite3.Row
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=NORMAL")
+        return self._db
+
+    async def cog_unload(self) -> None:
+        async with self._db_lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
 
     def _init_db(self) -> None:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)

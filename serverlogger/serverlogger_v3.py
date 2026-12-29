@@ -44,7 +44,7 @@ class ServerLogger(BaseServerLogger):
         if bot_id is not None and staffer_id is None and user_id == bot_id:
             return
 
-        await super()._emit(
+        return await super()._emit(
             guild,
             action,
             staffer=staffer,

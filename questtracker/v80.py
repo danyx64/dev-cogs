@@ -615,6 +615,8 @@ class QuestTracker(commands.Cog):
             return 0
         active = await self._active_for_guild(guild)
         if not settings.get("v80_baselined"):
+            if not self._last_merged_count:
+                return 0  # Sorgenti non raggiungibili: una base vuota farebbe inviare tutto dopo.
             await self._baseline_v8(guild, active)
             return 0
         seen_ids_list = [str(v) for v in settings.get("v80_seen_ids") or []]

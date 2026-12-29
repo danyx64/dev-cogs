@@ -1,12 +1,156 @@
 # Una divinita' / riferimento religioso per riga.
-# SwearJar conta solo se nello stesso messaggio trova anche una voce di parolacce.txt.
+# SwearJar conta solo se una voce di parolacce.txt e' subito prima o subito dopo.
 # Termini ambigui come "maria" e "signore" non sono inclusi da soli per evitare falsi positivi.
+# Mancano di proposito nomi troppo comuni (Diana, Muhammad, Rama, Ra, Set, Pan).
+
+# Cristianesimo
 dio
 gesu
 gesu cristo
 cristo
 madonna
-allah
 padre eterno
+padreterno
 spirito santo
 vergine maria
+sacro cuore
+ostia
+eucaristia
+san giuseppe
+padre pio
+
+# Ebraismo
+geova
+jahve
+yahweh
+yahvè
+jehovah
+adonai
+elohim
+
+# Islam
+allah
+maometto
+
+# Induismo
+krishna
+shiva
+vishnu
+visnu
+brahma
+ganesh
+ganesha
+hanuman
+lakshmi
+parvati
+durga
+indra
+
+# Buddismo, giainismo, sikhismo, taoismo, confucianesimo
+buddha
+budda
+mahavira
+waheguru
+guru nanak
+laozi
+lao tzu
+confucio
+
+# Shintoismo
+amaterasu
+susanoo
+tsukuyomi
+izanagi
+izanami
+
+# Zoroastrismo e rastafarianesimo
+ahura mazda
+zarathustra
+jah rastafari
+
+# Grecia
+zeus
+hera
+poseidone
+hades
+atena
+apollo
+artemide
+afrodite
+ares
+efesto
+hermes
+dioniso
+demetra
+persefone
+crono
+urano
+cerbero
+
+# Roma
+giove
+giunone
+nettuno
+plutone
+minerva
+marte
+venere
+mercurio
+saturno
+cupido
+bacco
+
+# Nord Europa
+odino
+odin
+wotan
+thor
+loki
+freya
+freyja
+baldur
+heimdall
+
+# Egitto
+osiride
+iside
+horus
+anubi
+anubis
+amon
+hathor
+bastet
+sekhmet
+thot
+
+# Mesopotamia e Canaan
+marduk
+ishtar
+inanna
+enlil
+gilgamesh
+baal
+moloch
+
+# Celti e Slavi
+cernunnos
+dagda
+morrigan
+perun
+veles
+svarog
+
+# Americhe
+quetzalcoatl
+huitzilopochtli
+tezcatlipoca
+tlaloc
+kukulkan
+viracocha
+pachamama
+manitu
+
+# Africa
+olodumare
+shango
+yemoja

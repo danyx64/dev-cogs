@@ -2,7 +2,7 @@ import discord
 from redbot.core import commands
 from redbot.core.bot import Red
 
-from .v4 import DEFAULT_DEITIES, DEFAULT_PROFANITIES, DEFAULT_REPLY, PLACEHOLDER_DESCRIPTIONS
+from .v4 import DEFAULT_REPLY, PLACEHOLDER_DESCRIPTIONS
 from .admin_check import admin_only
 
 
@@ -526,7 +526,7 @@ class SwearJarCommands(commands.Cog):
 
     @swear_deities.command(name="reset")
     async def swear_deities_reset(self, ctx: commands.Context):
-        _write_dictionary(self.swearjar.deities_file, DEFAULT_DEITIES, DEITIES_HEADER)
+        _write_dictionary(self.swearjar.deities_file, self.swearjar._shipped_words("deities"), DEITIES_HEADER)
         await self.swearjar._sync_dictionary_files()
         self.swearjar._term_pattern.cache_clear()
         await ctx.send("Dizionario divinita ripristinato.")
@@ -551,7 +551,7 @@ class SwearJarCommands(commands.Cog):
 
     @swear_profanities.command(name="reset")
     async def swear_profanities_reset(self, ctx: commands.Context):
-        _write_dictionary(self.swearjar.profanities_file, DEFAULT_PROFANITIES, PROFANITIES_HEADER)
+        _write_dictionary(self.swearjar.profanities_file, self.swearjar._shipped_words("profanities"), PROFANITIES_HEADER)
         await self.swearjar._sync_dictionary_files()
         self.swearjar._term_pattern.cache_clear()
         await ctx.send("Dizionario termini offensivi ripristinato.")

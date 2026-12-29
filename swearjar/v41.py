@@ -1,5 +1,6 @@
 import asyncio
 import re
+from functools import lru_cache
 from typing import List, Optional, Sequence, Tuple
 
 import discord
@@ -44,13 +45,19 @@ class SwearJar(BaseSwearJar):
         if " " in target or len(target) < 7:
             return []
         result = []
-        for match in re.finditer(r"[a-z]+", content):
-            word = cls._collapse_runs(match.group(0))
-            if len(word) < 7 or word[0] != target[0] or word[-1] != target[-1]:
+        for word, span in cls._long_words(content):
+            if word[0] != target[0] or word[-1] != target[-1]:
                 continue
             if cls._edit_distance_at_most_one(word, target):
-                result.append(match.span())
+                result.append(span)
         return result
+
+    @classmethod
+    @lru_cache(maxsize=16)
+    def _long_words(cls, content: str) -> Tuple[Tuple[str, Tuple[int, int]], ...]:
+        """Le parole confrontabili sono le stesse per ogni termine del dizionario."""
+        words = ((cls._collapse_runs(m.group(0)), m.span()) for m in re.finditer(r"[a-z]{7,}", content))
+        return tuple((word, span) for word, span in words if len(word) >= 7)
 
     @classmethod
     def _collect_matches(cls, content: str, terms: Sequence[str], *, allow_fuzzy: bool = False):
@@ -115,6 +122,8 @@ class SwearJar(BaseSwearJar):
         best_score = None
         for normalized in cls._normalization_variants(content):
             deity_matches = cls._collect_matches(normalized, cls._safe_deities(deities))
+            if not deity_matches:
+                continue  # Senza divinita' non serve cercare tra tutte le parolacce.
             profanity_matches = cls._collect_matches(normalized, profanities, allow_fuzzy=True)
             for deity in deity_matches:
                 for profanity in profanity_matches:

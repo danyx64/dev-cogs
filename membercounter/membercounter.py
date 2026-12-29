@@ -1,12 +1,23 @@
 import asyncio
+import logging
 import re
-from typing import Dict, Optional
+from typing import Dict, Optional, Set, Tuple
 
+import aiohttp
 import discord
 from redbot.core import Config, commands
 from redbot.core.bot import Red
 from redbot.core.utils.views import ConfirmView
 from .admin_check import admin_only, is_admin_or_owner
+
+
+log = logging.getLogger("red.danyx64.membercounter")
+
+# Attese tra un tentativo e l'altro quando Discord o la rete non rispondono; un nuovo
+# ingresso o uscita fa riprovare subito. I limiti di velocita' (429) li gestisce discord.py,
+# che riprova nell'istante esatto indicato da Discord.
+RETRY_DELAYS = (1, 5, 10, 20, 60, 300)
+CounterKey = Tuple[int, str]
 
 
 COUNTER_DEFAULTS = {
@@ -62,7 +73,7 @@ class CounterView(discord.ui.View):
     async def _toggle(self, interaction: discord.Interaction, counter_type: str):
         await interaction.response.defer(ephemeral=True)
         enabled = await self.cog.toggle_counter(self.guild, counter_type)
-        await self.cog.refresh_all(self.guild)
+        self.cog.refresh_all(self.guild)
         await interaction.followup.send(
             f"{COUNTER_LABELS[counter_type]}: **{'attivo' if enabled else 'disattivato'}**.",
             ephemeral=True,
@@ -83,15 +94,15 @@ class CounterView(discord.ui.View):
     @discord.ui.button(label="Aggiorna ora", style=discord.ButtonStyle.secondary, emoji="🔄", row=1)
     async def refresh(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
-        await self.cog.refresh_all(self.guild)
-        await interaction.followup.send("Contatori aggiornati.", ephemeral=True)
+        self.cog.refresh_all(self.guild)
+        await interaction.followup.send("Aggiornamento avviato.", ephemeral=True)
 
 
 class MemberCounter(commands.Cog):
     """Crea e mantiene canali contatore per membri, utenti e bot."""
 
     __author__ = "danyx64"
-    __version__ = "1.0.0"
+    __version__ = "1.1.0"
 
     def __init__(self, bot: Red):
         self.bot = bot
@@ -101,6 +112,10 @@ class MemberCounter(commands.Cog):
             counters=COUNTER_DEFAULTS,
         )
         self._locks: Dict[int, asyncio.Lock] = {}
+        self._wake: Dict[CounterKey, asyncio.Event] = {}
+        self._workers: Dict[CounterKey, asyncio.Task] = {}
+        # Nomi scritti da noi: Discord li conferma con un attimo di ritardo.
+        self._sent_names: Dict[CounterKey, Set[str]] = {}
         self._background_task: Optional[asyncio.Task] = None
 
     async def cog_load(self):
@@ -109,6 +124,8 @@ class MemberCounter(commands.Cog):
     def cog_unload(self):
         if self._background_task:
             self._background_task.cancel()
+        for worker in self._workers.values():
+            worker.cancel()
 
     def _lock_for(self, guild_id: int) -> asyncio.Lock:
         return self._locks.setdefault(guild_id, asyncio.Lock())
@@ -116,22 +133,15 @@ class MemberCounter(commands.Cog):
     async def _periodic_refresh(self):
         await self.bot.wait_until_red_ready()
         while True:
-            try:
-                for guild in list(self.bot.guilds):
-                    await self.refresh_all(guild)
-                await asyncio.sleep(300)
-            except asyncio.CancelledError:
-                break
-            except Exception:
-                await asyncio.sleep(60)
+            for guild in list(self.bot.guilds):
+                self.refresh_all(guild)
+            await asyncio.sleep(300)
 
     @staticmethod
     def _counts(guild: discord.Guild) -> Dict[str, int]:
-        members = list(guild.members)
-        humans = sum(1 for member in members if not member.bot)
-        bots = sum(1 for member in members if member.bot)
-        total = guild.member_count if guild.member_count is not None else len(members)
-        return {"total": total, "members": humans, "bots": bots}
+        bots = sum(1 for member in guild.members if member.bot)
+        total = guild.member_count if guild.member_count is not None else len(guild.members)
+        return {"total": total, "members": max(0, total - bots), "bots": bots}
 
     @staticmethod
     def _derive_template(current_name: str, previous_count: Optional[int]) -> Optional[str]:
@@ -165,7 +175,8 @@ class MemberCounter(commands.Cog):
         return category
 
     async def _create_counter_channel(self, guild: discord.Guild, counter_type: str, name: str, channel_type: str):
-        category = await self._ensure_category(guild)
+        async with self._lock_for(guild.id):
+            category = await self._ensure_category(guild)
         everyone = guild.default_role
 
         if channel_type == "text":
@@ -192,105 +203,149 @@ class MemberCounter(commands.Cog):
         )
 
     async def _delete_counter_channel(self, guild: discord.Guild, counter_type: str):
-        counters = await self.config.guild(guild).counters()
-        data = counters[counter_type]
-        channel_id = data.get("channel_id")
-        if channel_id:
-            channel = guild.get_channel(channel_id)
-            if channel:
-                try:
-                    await channel.delete(reason=f"MemberCounter {counter_type} disabilitato")
-                except discord.HTTPException:
-                    pass
-        data["channel_id"] = None
-        data["last_count"] = None
-        data["last_name"] = None
-        counters[counter_type] = data
-        await self.config.guild(guild).counters.set(counters)
+        async with self.config.guild(guild).counters() as counters:
+            data = counters[counter_type]
+            channel = guild.get_channel(data.get("channel_id") or 0)
+            data.update(channel_id=None, last_count=None, last_name=None)
+        if channel:
+            try:
+                await channel.delete(reason=f"MemberCounter {counter_type} disabilitato")
+            except discord.HTTPException:
+                pass
 
     async def toggle_counter(self, guild: discord.Guild, counter_type: str) -> bool:
-        counters = await self.config.guild(guild).counters()
-        data = counters[counter_type]
-        new_state = not data.get("enabled", False)
-        data["enabled"] = new_state
-        counters[counter_type] = data
-        await self.config.guild(guild).counters.set(counters)
+        async with self.config.guild(guild).counters() as counters:
+            data = counters[counter_type]
+            new_state = not data.get("enabled", False)
+            data["enabled"] = new_state
         if not new_state:
             await self._delete_counter_channel(guild, counter_type)
         return new_state
 
-    async def refresh_all(self, guild: discord.Guild):
-        if guild.me is None or not guild.me.guild_permissions.manage_channels:
+    def refresh_all(self, guild: discord.Guild) -> None:
+        """Chiede l'aggiornamento e torna subito: ogni contatore ha il suo worker,
+        cosi' un canale limitato da Discord non blocca gli altri."""
+        for counter_type in COUNTER_DEFAULTS:
+            key = (guild.id, counter_type)
+            wake = self._wake.setdefault(key, asyncio.Event())
+            wake.set()
+            worker = self._workers.get(key)
+            if worker is None or worker.done():
+                self._workers[key] = asyncio.create_task(self._run_counter(guild.id, counter_type, wake))
+
+    async def _run_counter(self, guild_id: int, counter_type: str, wake: asyncio.Event) -> None:
+        failures = 0
+        while True:
+            wake.clear()
+            guild = self.bot.get_guild(guild_id)
+            if guild is None:
+                return
+            try:
+                await self._update_counter(guild, counter_type)
+            except discord.Forbidden:
+                log.warning("Permessi mancanti per il contatore %s in %s", counter_type, guild_id)
+                return
+            except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+                delay = RETRY_DELAYS[min(failures, len(RETRY_DELAYS) - 1)]
+                failures += 1
+                log.info("Contatore %s in %s: riprovo tra %ss (%s)", counter_type, guild_id, delay, exc)
+                try:
+                    await asyncio.wait_for(wake.wait(), delay)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            except Exception:
+                log.exception("Errore nel contatore %s in %s", counter_type, guild_id)
+                return
+            failures = 0
+            if not wake.is_set():
+                return
+
+    async def _update_counter(self, guild: discord.Guild, counter_type: str) -> None:
+        # Durante un'interruzione di Discord i canali mancano dalla cache: non ricrearli.
+        if guild.unavailable or guild.me is None or not guild.me.guild_permissions.manage_channels:
             return
+        counters = await self.config.guild(guild).counters()
+        data = counters[counter_type]
+        if not data.get("enabled", False):
+            return
+        if not guild.chunked and self.bot.intents.members:
+            await guild.chunk()  # Senza l'elenco completo i bot sarebbero contati male.
 
-        async with self._lock_for(guild.id):
-            counts = self._counts(guild)
-            counters = await self.config.guild(guild).counters()
-            changed = False
+        key = (guild.id, counter_type)
+        sent = self._sent_names.setdefault(key, set())
+        count = self._counts(guild)[counter_type]
+        channel_id = data.get("channel_id")
+        channel = guild.get_channel(channel_id or 0)
+        template = data.get("template") or COUNTER_DEFAULTS[counter_type]["template"]
+        new_template = None
+        current = None
 
-            for counter_type, data in counters.items():
-                if not data.get("enabled", False):
-                    continue
+        if channel is not None:
+            last_name = data.get("last_name")
+            current = last_name if last_name and channel.name in sent else channel.name
+            if last_name and current != last_name:
+                # Rinominato a mano: il nuovo nome diventa il modello.
+                new_template = self._derive_template(channel.name, data.get("last_count"))
+                template = new_template or template
 
-                count = counts[counter_type]
-                channel = guild.get_channel(data.get("channel_id") or 0)
+        if "{count}" not in template:
+            template = new_template = template.rstrip() + " {count}"
+        desired = template.replace("{count}", str(count))[:100]
 
-                if channel is not None:
-                    last_name = data.get("last_name")
-                    if last_name and channel.name != last_name:
-                        derived = self._derive_template(channel.name, data.get("last_count"))
-                        if derived:
-                            data["template"] = derived
-                            changed = True
+        if channel is None:
+            channel = await self._create_counter_channel(
+                guild, counter_type, desired, data.get("channel_type", "voice")
+            )
+            actual = channel.name
+        elif current != desired:
+            previous = channel.name
+            sent.add(desired)
+            edited = await channel.edit(name=desired, reason=f"MemberCounter update {counter_type}")
+            actual = edited.name if edited is not None else desired
+            sent.update((previous, actual))
+        else:
+            actual = current
 
-                template = data.get("template") or COUNTER_DEFAULTS[counter_type]["template"]
-                if "{count}" not in template:
-                    template = template.rstrip() + " {count}"
-                    data["template"] = template
-                    changed = True
+        if actual != desired:
+            # Nei canali testuali Discord riscrive il nome (minuscole, trattini).
+            new_template = self._derive_template(actual, count) or new_template
 
-                desired_name = template.replace("{count}", str(count))[:100]
-
-                if channel is None:
-                    try:
-                        channel = await self._create_counter_channel(
-                            guild,
-                            counter_type,
-                            desired_name,
-                            data.get("channel_type", "voice"),
-                        )
-                    except discord.HTTPException:
-                        continue
-                    data["channel_id"] = channel.id
-                    changed = True
-                elif channel.name != desired_name:
-                    try:
-                        await channel.edit(name=desired_name, reason=f"MemberCounter update {counter_type}")
-                    except discord.HTTPException:
-                        continue
-
-                data["last_count"] = count
-                data["last_name"] = desired_name
-                counters[counter_type] = data
-                changed = True
-
-            if changed:
-                await self.config.guild(guild).counters.set(counters)
+        async with self.config.guild(guild).counters() as counters:
+            stored = counters[counter_type]
+            keep = stored.get("enabled", False) and stored.get("channel_id") == channel_id
+            if keep:
+                stored.update(channel_id=channel.id, last_count=count, last_name=actual)
+                if new_template:
+                    stored["template"] = new_template
+        if not keep and channel.id != channel_id:
+            # Disattivato mentre lo stavamo creando.
+            await channel.delete(reason="MemberCounter disabilitato")
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
-        await self.refresh_all(member.guild)
+        self.refresh_all(member.guild)
 
     @commands.Cog.listener()
-    async def on_member_remove(self, member: discord.Member):
-        await self.refresh_all(member.guild)
+    async def on_raw_member_remove(self, payload: discord.RawMemberRemoveEvent):
+        # Arriva anche per chi non era nella cache, a differenza di on_member_remove.
+        guild = self.bot.get_guild(payload.guild_id)
+        if guild is not None:
+            self.refresh_all(guild)
 
     @commands.Cog.listener()
     async def on_guild_channel_update(self, before: discord.abc.GuildChannel, after: discord.abc.GuildChannel):
+        if before.name == after.name:
+            return
         counters = await self.config.guild(after.guild).counters()
-        if any(data.get("channel_id") == after.id for data in counters.values()):
-            await asyncio.sleep(1)
-            await self.refresh_all(after.guild)
+        for counter_type, data in counters.items():
+            if data.get("channel_id") != after.id:
+                continue
+            sent = self._sent_names.setdefault((after.guild.id, counter_type), set())
+            if after.name in sent:
+                sent.intersection_update({after.name})
+            else:
+                self.refresh_all(after.guild)
 
     @commands.group(name="counter", aliases=["membercounter", "statscounter"], invoke_without_command=True)
     @commands.guild_only()
@@ -332,10 +387,9 @@ class MemberCounter(commands.Cog):
         counter_type = counter_type.lower()
         if counter_type not in COUNTER_DEFAULTS:
             return await ctx.send("Tipo valido: `total`, `members`, `bots`.")
-        counters = await self.config.guild(ctx.guild).counters()
-        counters[counter_type]["enabled"] = True
-        await self.config.guild(ctx.guild).counters.set(counters)
-        await self.refresh_all(ctx.guild)
+        async with self.config.guild(ctx.guild).counters() as counters:
+            counters[counter_type]["enabled"] = True
+        self.refresh_all(ctx.guild)
         await ctx.send(f"Contatore **{COUNTER_LABELS[counter_type]}** attivato.")
 
     @counter.command(name="disable")
@@ -345,9 +399,8 @@ class MemberCounter(commands.Cog):
         counter_type = counter_type.lower()
         if counter_type not in COUNTER_DEFAULTS:
             return await ctx.send("Tipo valido: `total`, `members`, `bots`.")
-        counters = await self.config.guild(ctx.guild).counters()
-        counters[counter_type]["enabled"] = False
-        await self.config.guild(ctx.guild).counters.set(counters)
+        async with self.config.guild(ctx.guild).counters() as counters:
+            counters[counter_type]["enabled"] = False
         await self._delete_counter_channel(ctx.guild, counter_type)
         await ctx.send(f"Contatore **{COUNTER_LABELS[counter_type]}** disattivato.")
 
@@ -363,10 +416,9 @@ class MemberCounter(commands.Cog):
             return await ctx.send("Inserisci un nome.")
         if "{count}" not in template:
             template += " {count}"
-        counters = await self.config.guild(ctx.guild).counters()
-        counters[counter_type]["template"] = template[:100]
-        await self.config.guild(ctx.guild).counters.set(counters)
-        await self.refresh_all(ctx.guild)
+        async with self.config.guild(ctx.guild).counters() as counters:
+            counters[counter_type]["template"] = template[:100]
+        self.refresh_all(ctx.guild)
         await ctx.send(f"Nome **{COUNTER_LABELS[counter_type]}** impostato su `{template[:100]}`.")
 
     @counter.command(name="type")
@@ -380,15 +432,10 @@ class MemberCounter(commands.Cog):
         if channel_type not in {"voice", "text"}:
             return await ctx.send("Tipo canale valido: `voice` oppure `text`.")
 
-        counters = await self.config.guild(ctx.guild).counters()
-        data = counters[counter_type]
-        old_channel = ctx.guild.get_channel(data.get("channel_id") or 0)
-        data["channel_type"] = channel_type
-        data["channel_id"] = None
-        data["last_name"] = None
-        data["last_count"] = None
-        counters[counter_type] = data
-        await self.config.guild(ctx.guild).counters.set(counters)
+        async with self.config.guild(ctx.guild).counters() as counters:
+            data = counters[counter_type]
+            old_channel = ctx.guild.get_channel(data.get("channel_id") or 0)
+            data.update(channel_type=channel_type, channel_id=None, last_name=None, last_count=None)
 
         if old_channel:
             try:
@@ -396,7 +443,7 @@ class MemberCounter(commands.Cog):
             except discord.HTTPException:
                 pass
 
-        await self.refresh_all(ctx.guild)
+        self.refresh_all(ctx.guild)
         await ctx.send(f"**{COUNTER_LABELS[counter_type]}** ora usa un canale `{channel_type}`.")
 
     @counter.command(name="category")
@@ -418,8 +465,8 @@ class MemberCounter(commands.Cog):
     @admin_only()
     async def counter_update(self, ctx: commands.Context):
         """Forza subito l'aggiornamento di tutti i contatori."""
-        await self.refresh_all(ctx.guild)
-        await ctx.send("Contatori aggiornati.")
+        self.refresh_all(ctx.guild)
+        await ctx.send("Aggiornamento avviato.")
 
     @counter.command(name="status")
     async def counter_status(self, ctx: commands.Context):
@@ -448,6 +495,8 @@ class MemberCounter(commands.Cog):
             return await message.edit(content="Reset annullato.", view=None)
 
         counters = await self.config.guild(ctx.guild).counters()
+        # Prima la config: altrimenti i contatori ricreano i canali appena eliminati.
+        await self.config.guild(ctx.guild).clear()
         for data in counters.values():
             channel = ctx.guild.get_channel(data.get("channel_id") or 0)
             if channel:
@@ -455,5 +504,4 @@ class MemberCounter(commands.Cog):
                     await channel.delete(reason="MemberCounter reset")
                 except discord.HTTPException:
                     pass
-        await self.config.guild(ctx.guild).clear()
         await message.edit(content="MemberCounter resettato.", view=None)

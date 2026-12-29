@@ -10,7 +10,7 @@ class AFKVoice(commands.Cog):
     """Mantiene il bot connesso a una vocale configurata tramite ID."""
 
     __author__ = "danyx64"
-    __version__ = "1.1.0"
+    __version__ = "1.2.0"
 
     def __init__(self, bot: Red):
         self.bot = bot
@@ -25,6 +25,7 @@ class AFKVoice(commands.Cog):
             reconnect_interval=20,
         )
         self._reconnect_task = None
+        self._connect_locks = {}
 
     async def cog_load(self):
         self._reconnect_task = asyncio.create_task(self._reconnect_loop())
@@ -42,12 +43,15 @@ class AFKVoice(commands.Cog):
         self_mute = await cfg.self_mute()
         self_deaf = await cfg.self_deaf()
 
+        state = guild.me.voice if guild.me is not None else None
         try:
-            await guild.change_voice_state(
-                channel=voice.channel,
-                self_mute=self_mute,
-                self_deaf=self_deaf,
-            )
+            # Solo se serve: rimandare lo stesso stato ogni 20 secondi e' traffico inutile.
+            if state is None or state.self_mute != self_mute or state.self_deaf != self_deaf:
+                await guild.change_voice_state(
+                    channel=voice.channel,
+                    self_mute=self_mute,
+                    self_deaf=self_deaf,
+                )
         except (discord.HTTPException, discord.Forbidden) as exc:
             return False, f"self state: {exc}"
 
@@ -70,6 +74,11 @@ class AFKVoice(commands.Cog):
         return True, "stato vocale applicato"
 
     async def _connect_guild(self, guild: discord.Guild):
+        # Avvio, controllo periodico ed eventi vocali possono arrivare insieme.
+        async with self._connect_locks.setdefault(guild.id, asyncio.Lock()):
+            return await self._connect_guild_locked(guild)
+
+    async def _connect_guild_locked(self, guild: discord.Guild):
         cfg = self.config.guild(guild)
         if not await cfg.enabled():
             return False, "disabilitato"
@@ -104,8 +113,8 @@ class AFKVoice(commands.Cog):
                 )
             await self._apply_voice_state(guild)
             return True, "connesso e configurato"
-        except (discord.Forbidden, discord.HTTPException, asyncio.TimeoutError) as exc:
-            return False, str(exc)
+        except (discord.DiscordException, asyncio.TimeoutError) as exc:
+            return False, str(exc) or type(exc).__name__
 
     async def _reconnect_loop(self):
         await self.bot.wait_until_red_ready()

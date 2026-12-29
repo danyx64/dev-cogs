@@ -1,5 +1,9 @@
+import asyncio
+import ipaddress
 import logging
+import socket
 from io import BytesIO
+from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -7,21 +11,49 @@ import discord
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from redbot.core.data_manager import cog_data_path
 from .admin_check import admin_only
 
 ITALY_TZ = ZoneInfo("Europe/Rome")
 log = logging.getLogger("red.danyx64.welcome")
+MAX_PIXELS = 40_000_000
+MAX_REDIRECTS = 3
+
+
+def _public_ip(value) -> bool:
+    return ipaddress.ip_address(value.split("%")[0]).is_global
+
+
+class _PublicResolver(aiohttp.ThreadedResolver):
+    """Risolve solo indirizzi pubblici: un link non deve raggiungere la rete interna del server."""
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        records = [r for r in await super().resolve(host, port, family) if _public_ip(r["host"])]
+        if not records:
+            raise OSError("indirizzo non pubblico")
+        return records
+
+
+def _open_image(raw: bytes) -> Image.Image:
+    image = Image.open(BytesIO(raw))
+    # Poche centinaia di KB possono espandersi in gigabyte: si controlla prima di decodificare.
+    if image.width * image.height > MAX_PIXELS:
+        raise ValueError("immagine con troppi pixel")
+    image.load()
+    return image
 
 
 class Welcome(commands.Cog):
     """Invia un welcome personalizzato con immagine generata automaticamente."""
 
     __author__ = "danyx64"
-    __version__ = "2.6.1"
+    __version__ = "2.7.0"
 
     def __init__(self, bot: Red):
         self.bot = bot
         self._background_cache = {}
+        self._backgrounds = cog_data_path(self) / "backgrounds"
+        self._backgrounds.mkdir(parents=True, exist_ok=True)
         self._last_error = None
         self.config = Config.get_conf(self, identifier=581244918377421006, force_registration=True)
         self.config.register_guild(
@@ -93,32 +125,68 @@ class Welcome(commands.Cog):
     async def _download_image(self, url, *, label, max_bytes=12 * 1024 * 1024):
         timeout = aiohttp.ClientTimeout(total=20)
         headers = {"User-Agent": "Red Welcome/2.6"}
-        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-            async with session.get(url, allow_redirects=True) as response:
-                if response.status != 200:
-                    raise ValueError(f"{label}: download fallito (HTTP {response.status})")
-                ctype = (response.headers.get("Content-Type") or "").lower()
-                if ctype and not ctype.startswith("image/"):
-                    raise ValueError(f"{label}: URL non restituisce un'immagine ({ctype})")
-                raw = await response.read()
-                if not raw:
-                    raise ValueError(f"{label}: file vuoto")
-                if len(raw) > max_bytes:
-                    raise ValueError(f"{label}: immagine troppo grande")
-                return raw
+        connector = aiohttp.TCPConnector(resolver=_PublicResolver())
+        async with aiohttp.ClientSession(timeout=timeout, headers=headers, connector=connector) as session:
+            for _hop in range(MAX_REDIRECTS + 1):
+                parts = urlsplit(url)
+                host = parts.hostname or ""
+                try:
+                    allowed = _public_ip(host)  # Gli IP scritti nel link non passano dal resolver.
+                except ValueError:
+                    allowed = True
+                if parts.scheme not in ("http", "https") or not host or not allowed:
+                    raise ValueError(f"{label}: indirizzo non consentito")
+                async with session.get(url, allow_redirects=False) as response:
+                    if response.status in (301, 302, 303, 307, 308) and response.headers.get("Location"):
+                        url = urljoin(url, response.headers["Location"])
+                        continue
+                    if response.status != 200:
+                        raise ValueError(f"{label}: download fallito (HTTP {response.status})")
+                    ctype = (response.headers.get("Content-Type") or "").lower()
+                    if ctype and not ctype.startswith("image/"):
+                        raise ValueError(f"{label}: URL non restituisce un'immagine ({ctype})")
+                    raw = bytearray()
+                    async for chunk in response.content.iter_chunked(65536):
+                        raw += chunk
+                        if len(raw) > max_bytes:
+                            raise ValueError(f"{label}: immagine troppo grande")
+                    if not raw:
+                        raise ValueError(f"{label}: file vuoto")
+                    return bytes(raw)
+            raise ValueError(f"{label}: troppi reindirizzamenti")
+
+    def _background_file(self, guild_id):
+        return self._backgrounds / f"{int(guild_id)}.img"
 
     async def _get_background(self, guild_id, url):
+        """Byte dello sfondo, o None per quello predefinito.
+
+        Il file viene conservato: i link agli allegati Discord scadono dopo circa un giorno.
+        """
         if not url:
-            return Image.new("RGB", (960, 540), (32, 36, 43))
-
+            return None
         cached = self._background_cache.get(guild_id)
-        raw = cached[1] if cached and cached[0] == url else await self._download_image(url, label="Sfondo")
-        self._background_cache[guild_id] = (url, raw)
-
+        if cached and cached[0] == url:
+            return cached[1]
+        path = self._background_file(guild_id)
         try:
-            image = Image.open(BytesIO(raw))
-            image.load()
-            image = ImageOps.exif_transpose(image).convert("RGB")
+            if path.exists():
+                raw = await asyncio.to_thread(path.read_bytes)
+            else:
+                raw = await self._download_image(url, label="Sfondo")
+                await asyncio.to_thread(path.write_bytes, raw)
+        except (ValueError, OSError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            log.warning("Sfondo non disponibile per %s, uso quello predefinito: %s", guild_id, exc)
+            return None
+        self._background_cache[guild_id] = (url, raw)
+        return raw
+
+    @staticmethod
+    def _prepare_background(raw):
+        if raw is None:
+            return Image.new("RGB", (960, 540), (32, 36, 43))
+        try:
+            image = ImageOps.exif_transpose(_open_image(raw)).convert("RGB")
         except (UnidentifiedImageError, OSError) as exc:
             raise ValueError(f"Sfondo: formato non valido ({exc})") from exc
 
@@ -138,10 +206,7 @@ class Welcome(commands.Cog):
         try:
             # Usa la PFP globale Discord, non l'eventuale avatar specifico del server.
             asset = member.avatar or member.default_avatar
-            raw = await asset.replace(size=1024, static_format="png").read()
-            image = Image.open(BytesIO(raw))
-            image.load()
-            return image.convert("RGBA")
+            return await asset.replace(size=512, static_format="png").read()
         except Exception as exc:
             raise ValueError(f"Avatar: impossibile leggere la PFP globale ({exc})") from exc
 
@@ -157,8 +222,22 @@ class Welcome(commands.Cog):
         return cls._font(minimum), minimum
 
     async def _build_welcome_image(self, member, image_template, background_url):
-        background = await self._get_background(member.guild.id, background_url)
-        canvas = background.convert("RGBA")
+        background, avatar = await asyncio.gather(
+            self._get_background(member.guild.id, background_url),
+            self._get_avatar(member),
+        )
+        # Il disegno occupa la CPU: in un thread non blocca il resto del bot.
+        return await asyncio.to_thread(
+            self._draw_welcome,
+            background,
+            avatar,
+            member.global_name or member.name,
+            member.guild.name,
+        )
+
+    @classmethod
+    def _draw_welcome(cls, background, avatar, global_name, guild_name):
+        canvas = cls._prepare_background(background).convert("RGBA")
         width, height = canvas.size
         short = min(width, height)
 
@@ -171,9 +250,8 @@ class Welcome(commands.Cog):
         avatar_size = round(short * 0.30)
         avatar_size = max(36, min(avatar_size, round(height * 0.34)))
 
-        avatar = await self._get_avatar(member)
         avatar = ImageOps.fit(
-            avatar,
+            _open_image(avatar).convert("RGBA"),
             (avatar_size, avatar_size),
             method=Image.Resampling.LANCZOS,
             centering=(0.5, 0.5),
@@ -182,10 +260,9 @@ class Welcome(commands.Cog):
         ImageDraw.Draw(mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
         avatar.putalpha(mask)
 
-        global_name = member.global_name or member.name
-        lines = ["Benvenuto", global_name, f"in {member.guild.name}"]
+        lines = ["Benvenuto", global_name, f"in {guild_name}"]
         draw = ImageDraw.Draw(canvas)
-        font, font_size = self._responsive_font(draw, lines, short, round(width * 0.82))
+        font, font_size = cls._responsive_font(draw, lines, short, round(width * 0.82))
 
         line_step = max(round(font_size * 1.42), round(short * 0.095))
         avatar_gap = max(round(font_size * 0.85), round(short * 0.045))
@@ -260,16 +337,21 @@ class Welcome(commands.Cog):
                 data.get("image_message"),
                 data.get("background_url"),
             )
+        except Exception as exc:
+            # Meglio un benvenuto senza immagine che nessun benvenuto.
+            self._last_error = f"{type(exc).__name__}: {exc}"[:1000]
+            log.exception("Immagine welcome non creata per %s", member.id)
+            image = None
+        try:
             await channel.send(
                 content,
-                file=discord.File(image, filename="welcome.jpg"),
+                file=discord.File(image, filename="welcome.jpg") if image else None,
                 allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
             )
-            return True
-        except Exception as exc:
-            self._last_error = f"{type(exc).__name__}: {exc}"[:1000]
+        except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
             log.exception("Errore welcome per %s", member.id)
-            return False
+            return self._set_error(f"{type(exc).__name__}: {exc}"[:1000])
+        return image is not None
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
@@ -312,8 +394,8 @@ class Welcome(commands.Cog):
 
         try:
             raw = await self._download_image(url, label="Sfondo")
-            test = Image.open(BytesIO(raw))
-            test.load()
+            test = await asyncio.to_thread(self._prepare_background, raw)
+            await asyncio.to_thread(self._background_file(ctx.guild.id).write_bytes, raw)
         except Exception as exc:
             return await ctx.send(f"Sfondo non valido: `{type(exc).__name__}: {str(exc)[:500]}`")
 
@@ -328,6 +410,7 @@ class Welcome(commands.Cog):
     async def welcome_clearbackground(self, ctx):
         await self.config.guild(ctx.guild).background_url.set(None)
         self._background_cache.pop(ctx.guild.id, None)
+        self._background_file(ctx.guild.id).unlink(missing_ok=True)
         await ctx.send("Sfondo personalizzato rimosso.")
 
     @welcome.command(name="usage", aliases=["placeholders"])

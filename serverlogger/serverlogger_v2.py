@@ -1,11 +1,36 @@
 import asyncio
-from collections import defaultdict
-from typing import Optional
+import logging
+from collections import defaultdict, deque
+from typing import Dict, List, Optional
 
+import aiohttp
 import discord
 from redbot.core import commands
 
 from .serverlogger import ServerLogger as BaseServerLogger
+
+
+log = logging.getLogger("red.danyx64.serverlogger")
+
+# Attese tra un tentativo e l'altro quando Discord o la rete non rispondono.
+# I limiti di velocita' (429) li gestisce discord.py, che aspetta il tempo esatto indicato da Discord.
+RETRY_DELAYS = (1, 5, 10, 20, 60, 300)
+MAX_EMBEDS = 10
+MAX_EMBED_CHARS = 6000
+MAX_QUEUED = 500
+
+
+class LogRecord:
+    """Un log inviato (o in coda), da poter correggere se lo staffer si scopre dopo."""
+
+    __slots__ = ("log_id", "channel", "embed", "message", "batch")
+
+    def __init__(self, channel=None, embed=None):
+        self.log_id = None
+        self.channel = channel
+        self.embed = embed
+        self.message = None
+        self.batch = ()
 
 
 class ServerLogger(BaseServerLogger):
@@ -18,12 +43,20 @@ class ServerLogger(BaseServerLogger):
     def __init__(self, bot):
         super().__init__(bot)
         self._cache_write_count = defaultdict(int)
+        self._queues: Dict[int, deque] = {}
+        self._senders: Dict[int, asyncio.Task] = {}
         self._init_message_cache()
+
+    async def cog_unload(self) -> None:
+        running = [task for task in self._senders.values() if not task.done()]
+        if running:
+            _done, pending = await asyncio.wait(running, timeout=5)
+            for task in pending:
+                task.cancel()
+        await super().cog_unload()
 
     def _init_message_cache(self):
         with self._connect() as db:
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("PRAGMA synchronous=NORMAL")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS message_cache (
                     message_id INTEGER PRIMARY KEY,
@@ -74,7 +107,7 @@ class ServerLogger(BaseServerLogger):
         local = when.astimezone(self._italy_tz)
         lines = [
             f"**Azione:** {self._clean_text(action)}",
-            f"**Staffer:** {self._display_member(guild, staffer_id)}",
+            self._actor_line(guild, action, staffer_id, user_id),
             f"**Utente:** {self._display_member(guild, user_id)}",
             f"**Canale:** {self._display_channel(guild, channel_id)}",
             f"**Data:** {local.strftime('%d/%m/%Y')}",
@@ -89,6 +122,35 @@ class ServerLogger(BaseServerLogger):
             colour=discord.Colour.blurple(),
         )
 
+    # Azioni che, senza uno staffer nel registro attivita', ha compiuto l'utente stesso.
+    SELF_ACTIONS = {
+        "Messaggio eliminato dall'utente",
+        "Messaggio modificato",
+        "Ingresso nel server",
+        "Uscita dal server",
+        "Ingresso in vocale",
+        "Uscita dalla vocale",
+        "Cambio canale vocale",
+        "Self mute",
+        "Self unmute",
+        "Self deafen",
+        "Self undeafen",
+        "Streaming avviato",
+        "Streaming terminato",
+        "Webcam attivata",
+        "Webcam disattivata",
+    }
+
+    def _actor_line(self, guild, action, staffer_id, user_id) -> str:
+        """Dice "Staffer" solo quando uno staffer c'entra davvero."""
+        if staffer_id and staffer_id != user_id:
+            member = guild.get_member(int(staffer_id))
+            label = "Bot" if member is not None and member.bot else "Staffer"
+            return f"**{label}:** {self._display_member(guild, staffer_id)}"
+        if staffer_id or action in self.SELF_ACTIONS:
+            return "**Eseguito da:** l'utente stesso"
+        return "**Staffer:** non identificato"
+
     async def _emit(self, guild, action, *, staffer=None, user=None, channel=None, details=None, when=None):
         if guild is None or not await self.config.guild(guild).enabled():
             return
@@ -98,55 +160,95 @@ class ServerLogger(BaseServerLogger):
         user_id = self._object_id(user)
         channel_id = self._object_id(channel)
 
-        log_id = await self._insert_log(
+        # Prima il canale, poi il database: il log deve comparire subito.
+        cid = await self.config.guild(guild).log_channel_id()
+        log_channel = (guild.get_channel(int(cid)) or guild.get_thread(int(cid))) if cid else None
+        if isinstance(log_channel, (discord.TextChannel, discord.Thread)):
+            record = LogRecord(
+                log_channel,
+                self._make_embed(guild, None, action, staffer_id, user_id, channel_id, when, details),
+            )
+            self._queue_record(record)
+        else:
+            record = LogRecord()
+
+        record.log_id = await self._insert_log(
             guild.id, action, staffer_id, user_id, channel_id, when, details
         )
+        return record
 
-        cid = await self.config.guild(guild).log_channel_id()
-        if not cid:
+    async def _correct_log(
+        self, record: LogRecord, guild, action, *, staffer=None, user=None, channel=None, details=None, when=None
+    ) -> None:
+        """Riscrive un log gia' inviato, nel canale e nel database."""
+        staffer_id = self._object_id(staffer)
+        async with self._db_lock:
+            await asyncio.to_thread(self._correct_log_sync, record.log_id, action, staffer_id)
+        if record.embed is None:
             return
-
-        log_channel = guild.get_channel(int(cid)) or guild.get_thread(int(cid))
-        if not isinstance(log_channel, (discord.TextChannel, discord.Thread)):
-            return
-
-        embed = self._make_embed(
-            guild, log_id, action, staffer_id, user_id, channel_id, when, details
+        record.embed = self._make_embed(
+            guild, None, action, staffer_id, self._object_id(user), self._object_id(channel), when, details
         )
+        if record.message is not None:
+            try:
+                await record.message.edit(embeds=[item.embed for item in record.batch])
+            except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+                log.warning("Log %s non corretto nel canale: %s", record.log_id, exc)
 
-        for attempt, delay in enumerate((0, 0.25, 0.6)):
+    def _correct_log_sync(self, log_id, action, staffer_id):
+        with self._connect() as db:
+            db.execute("UPDATE logs SET action = ?, staffer_id = ? WHERE id = ?", (action, staffer_id, log_id))
+
+    def _queue_record(self, record: LogRecord) -> None:
+        channel = record.channel
+        queue = self._queues.setdefault(channel.id, deque(maxlen=MAX_QUEUED))
+        queue.append(record)
+        sender = self._senders.get(channel.id)
+        if sender is None or sender.done():
+            self._senders[channel.id] = asyncio.create_task(self._drain(channel, queue))
+
+    async def _drain(self, channel, queue: deque) -> None:
+        """Il primo log parte subito; quelli arrivati nel frattempo viaggiano insieme."""
+        while queue:
+            batch = [queue.popleft()]
+            size = len(batch[0].embed)
+            while queue and len(batch) < MAX_EMBEDS and size + len(queue[0].embed) <= MAX_EMBED_CHARS:
+                size += len(queue[0].embed)
+                batch.append(queue.popleft())
+            await self._send_records(channel, batch)
+
+    async def _send_records(self, channel, records: List[LogRecord]) -> None:
+        for delay in (0, *RETRY_DELAYS):
             if delay:
                 await asyncio.sleep(delay)
             try:
-                await log_channel.send(
-                    embed=embed,
+                embeds = [record.embed for record in records]
+                message = await channel.send(
+                    embeds=embeds,
                     allowed_mentions=discord.AllowedMentions(
                         users=True, roles=True, everyone=False, replied_user=False
                     ),
                 )
+                for record in records:
+                    record.message, record.batch = message, records
+                if any(record.embed is not sent for record, sent in zip(records, embeds)):
+                    # Corretto mentre l'invio era in corso.
+                    await message.edit(embeds=[record.embed for record in records])
                 return
-            except discord.Forbidden:
+            except (discord.Forbidden, discord.NotFound) as exc:
+                log.warning("Canale log %s non utilizzabile: %s", channel.id, exc)
                 return
-            except discord.HTTPException:
-                if attempt == 2:
+            except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+                if getattr(exc, "status", None) == 400:
+                    # Un embed rifiutato non deve far perdere gli altri.
+                    if len(records) > 1:
+                        for record in records:
+                            await self._send_records(channel, [record])
+                    else:
+                        log.warning("Log rifiutato da Discord in %s: %s", channel.id, exc)
                     return
-
-    async def _find_audit_actor(self, guild, action, *, target_id=None, channel_id=None):
-        if guild.me is None or not guild.me.guild_permissions.view_audit_log:
-            return None
-
-        for delay in (0, 0.18, 0.42):
-            if delay:
-                await asyncio.sleep(delay)
-            actor = await super()._find_audit_actor(
-                guild,
-                action,
-                target_id=target_id,
-                channel_id=channel_id,
-            )
-            if actor is not None:
-                return actor
-        return None
+                log.info("Invio log in %s non riuscito, riprovo: %s", channel.id, exc)
+        log.warning("Persi %s log nel canale %s: restano nel database", len(records), channel.id)
 
     async def _cache_message(self, message: discord.Message):
         if message.guild is None or message.author.bot:
@@ -182,9 +284,9 @@ class ServerLogger(BaseServerLogger):
             )
             if prune:
                 db.execute(
-                    "DELETE FROM message_cache WHERE guild_id = ? AND message_id NOT IN "
+                    "DELETE FROM message_cache WHERE guild_id = ? AND message_id <= "
                     "(SELECT message_id FROM message_cache WHERE guild_id = ? "
-                    "ORDER BY message_id DESC LIMIT ?)",
+                    "ORDER BY message_id DESC LIMIT 1 OFFSET ?)",
                     (guild_id, guild_id, self.MESSAGE_CACHE_MAX_PER_GUILD),
                 )
             db.commit()
@@ -390,25 +492,8 @@ class ServerLogger(BaseServerLogger):
         if before.channel != after.channel:
             if before.channel is None and after.channel is not None:
                 await self._emit(guild, "Ingresso in vocale", user=member, channel=after.channel)
-            elif before.channel is not None and after.channel is None:
-                actor = await self._find_audit_actor(guild, discord.AuditLogAction.member_disconnect)
-                await self._emit(
-                    guild,
-                    "Disconnesso dalla vocale" if actor else "Uscita dalla vocale",
-                    staffer=actor,
-                    user=member,
-                    channel=before.channel,
-                )
-            elif before.channel is not None and after.channel is not None:
-                actor = await self._find_audit_actor(guild, discord.AuditLogAction.member_move)
-                await self._emit(
-                    guild,
-                    "Spostato in un altro canale vocale" if actor else "Cambio canale vocale",
-                    staffer=actor,
-                    user=member,
-                    channel=after.channel,
-                    details={"Da": before.channel.mention, "A": after.channel.mention},
-                )
+            else:
+                await self._log_voice_change(member, before, after)
 
         for old, new, on, off in (
             (before.mute, after.mute, "Server mute", "Server unmute"),
