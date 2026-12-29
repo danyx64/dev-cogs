@@ -7,7 +7,7 @@ from typing import Dict, Optional
 
 import discord
 from redbot.core import Config, commands
-from .admin_check import admin_only
+from .admin_check import admin_only, is_admin_or_owner
 
 
 class AdaptiveSlowmode(commands.Cog):
@@ -382,7 +382,7 @@ class AdaptiveSlowmode(commands.Cog):
             self.max_slow = max_slow
 
         async def callback(self, interaction: discord.Interaction):
-            if not interaction.user.guild_permissions.manage_channels:
+            if not await is_admin_or_owner(self.cog.bot, interaction.user):
                 return await interaction.response.send_message("Non hai il permesso di modificare lo slowmode.", ephemeral=True)
 
             new_value = min(self.channel.slowmode_delay + 1, self.max_slow)
@@ -413,7 +413,7 @@ class AdaptiveSlowmode(commands.Cog):
             self.min_slow = min_slow
 
         async def callback(self, interaction: discord.Interaction):
-            if not interaction.user.guild_permissions.manage_channels:
+            if not await is_admin_or_owner(self.cog.bot, interaction.user):
                 return await interaction.response.send_message("Non hai il permesso di modificare lo slowmode.", ephemeral=True)
 
             new_value = max(self.channel.slowmode_delay - 1, self.min_slow)
@@ -522,7 +522,7 @@ class AdaptiveSlowmode(commands.Cog):
                 embed.add_field(name="Ultimi 5 minuti", value="\n".join(minute_lines), inline=False)
                 embed.add_field(
                     name="Utenti visti di recente",
-                    value=", ".join(mentions) if mentions else "Nessun utente rilevato",
+                    value=", ".join(mentions[:40]) if mentions else "Nessun utente rilevato",
                     inline=False,
                 )
 

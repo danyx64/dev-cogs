@@ -1,131 +1,175 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
-from typing import Dict, List, Tuple
+import time
+from collections import deque
+from typing import Dict, Optional, Set, Tuple
 
 import discord
+from redbot.core import commands
 
-from .serverlogger import AUDIT_WINDOW_SECONDS
 from .serverlogger_v4 import ServerLogger as BaseServerLogger
+
+Action = discord.AuditLogAction
+
+
+class _AuditSlot:
+    """Una voce del registro attivita' e quanti eventi puo' ancora spiegare."""
+
+    __slots__ = ("entry", "received", "remaining")
+
+    def __init__(self, entry: discord.AuditLogEntry, remaining: int):
+        self.entry = entry
+        self.received = time.monotonic()
+        self.remaining = remaining
+
+
+def _entry_count(entry) -> int:
+    return max(1, int(getattr(entry.extra, "count", None) or 1))
 
 
 class ServerLogger(BaseServerLogger):
-    """ServerLogger v1.8: shared audit snapshots with rate-limit protection."""
+    """ServerLogger v1.9: lo staffer arriva in tempo reale dal gateway, senza interrogare Discord."""
 
-    __version__ = "1.8.0"
-    AUDIT_SNAPSHOT_SECONDS = 4.0
-    AUDIT_STALE_SECONDS = 60.0
-    AUDIT_RATE_LIMIT_BACKOFF_SECONDS = 90.0
+    __version__ = "1.9.0"
+    # Quanto aspettare la voce del registro: se non arriva, l'azione non e' di uno staffer.
+    AUDIT_WAIT_SECONDS = 0.8
+    AUDIT_MATCH_SECONDS = 5.0
+    DELETE_RECOUNT_SECONDS = 600.0
+    # Voci senza un bersaglio certo o cumulative: ognuna spiega un numero limitato di eventi,
+    # altrimenti chi esce da solo subito dopo risulterebbe disconnesso dallo staffer.
+    CONSUMABLE = {
+        Action.message_delete,
+        Action.message_bulk_delete,
+        Action.member_move,
+        Action.member_disconnect,
+    }
+    WEBHOOK_ACTIONS = {Action.webhook_create, Action.webhook_update, Action.webhook_delete}
 
     def __init__(self, bot):
         super().__init__(bot)
-        self._audit_snapshot_cache: Dict[int, Tuple[datetime, List[discord.AuditLogEntry]]] = {}
-        self._audit_snapshot_locks: Dict[int, asyncio.Lock] = {}
-        self._audit_blocked_until: Dict[int, datetime] = {}
+        self._audit_slots: Dict[int, deque] = {}
+        self._audit_waiters: Dict[int, Set[asyncio.Event]] = {}
+        # (server, autore, canale) -> {id voce: (conteggio, ultimo aggiornamento)}
+        self._delete_counts: Dict[Tuple[int, int, int], Dict[int, Tuple[int, float]]] = {}
+        self._recount_locks: Dict[int, asyncio.Lock] = {}
 
-    async def _get_audit_snapshot(self, guild: discord.Guild) -> List[discord.AuditLogEntry]:
-        """Fetch audit logs at most once every few seconds per guild.
+    @commands.Cog.listener()
+    async def on_audit_log_entry_create(self, entry: discord.AuditLogEntry):
+        self._store_entry(entry, _entry_count(entry))
 
-        Every listener reuses the same snapshot instead of issuing a separate
-        GET /audit-logs for each target/action. On 429/5xx we temporarily stop
-        querying and fall back to a recent snapshot when available.
-        """
-        if guild.me is None or not guild.me.guild_permissions.view_audit_log:
-            return []
+    def _store_entry(self, entry: discord.AuditLogEntry, remaining: int) -> None:
+        guild_id = entry.guild.id
+        self._audit_slots.setdefault(guild_id, deque(maxlen=100)).append(_AuditSlot(entry, remaining))
+        if entry.action is Action.message_delete:
+            now = time.monotonic()
+            for key, known in list(self._delete_counts.items()):
+                if all(now - seen > self.DELETE_RECOUNT_SECONDS for _count, seen in known.values()):
+                    del self._delete_counts[key]
+            key = (guild_id, self._object_id(entry.target), self._object_id(getattr(entry.extra, "channel", None)))
+            self._delete_counts.setdefault(key, {})[entry.id] = (_entry_count(entry), now)
+        for waiter in self._audit_waiters.get(guild_id, ()):
+            waiter.set()
 
-        now = discord.utils.utcnow()
-        cached = self._audit_snapshot_cache.get(guild.id)
-        if cached:
-            age = (now - cached[0]).total_seconds()
-            if age <= self.AUDIT_SNAPSHOT_SECONDS:
-                return list(cached[1])
+    def _match_entry(self, guild_id, actions, target_id, channel_id) -> Optional[discord.AuditLogEntry]:
+        now = time.monotonic()
+        for slot in reversed(self._audit_slots.get(guild_id, ())):
+            if now - slot.received > self.AUDIT_MATCH_SECONDS:
+                break
+            entry = slot.entry
+            if entry.action not in actions or slot.remaining <= 0:
+                continue
+            entry_target = self._object_id(entry.target)
+            if target_id is not None and entry_target not in (None, target_id):
+                continue
+            if channel_id is not None and entry.action not in self.WEBHOOK_ACTIONS:
+                extra_id = self._object_id(getattr(entry.extra, "channel", None))
+                if channel_id not in (extra_id, entry_target):
+                    continue
+            if entry.action in self.CONSUMABLE:
+                slot.remaining -= 1
+            return entry
+        return None
 
-        blocked_until = self._audit_blocked_until.get(guild.id)
-        if blocked_until is not None and blocked_until > now:
-            if cached and (now - cached[0]).total_seconds() <= self.AUDIT_STALE_SECONDS:
-                return list(cached[1])
-            return []
-
-        lock = self._audit_snapshot_locks.setdefault(guild.id, asyncio.Lock())
-        async with lock:
-            now = discord.utils.utcnow()
-            cached = self._audit_snapshot_cache.get(guild.id)
-            if cached:
-                age = (now - cached[0]).total_seconds()
-                if age <= self.AUDIT_SNAPSHOT_SECONDS:
-                    return list(cached[1])
-
-            blocked_until = self._audit_blocked_until.get(guild.id)
-            if blocked_until is not None and blocked_until > now:
-                if cached and (now - cached[0]).total_seconds() <= self.AUDIT_STALE_SECONDS:
-                    return list(cached[1])
-                return []
-
-            entries: List[discord.AuditLogEntry] = []
-            try:
-                async for entry in guild.audit_logs(limit=16):
-                    entries.append(entry)
-            except discord.Forbidden:
-                self._audit_blocked_until[guild.id] = now + timedelta(seconds=300)
-                return list(cached[1]) if cached else []
-            except discord.HTTPException as exc:
-                status = int(getattr(exc, "status", 0) or 0)
-                if status == 429:
-                    delay = self.AUDIT_RATE_LIMIT_BACKOFF_SECONDS
-                elif status >= 500:
-                    delay = 20.0
-                else:
-                    delay = 8.0
-                self._audit_blocked_until[guild.id] = now + timedelta(seconds=delay)
-                if cached and (now - cached[0]).total_seconds() <= self.AUDIT_STALE_SECONDS:
-                    return list(cached[1])
-                return []
-
-            self._audit_snapshot_cache[guild.id] = (now, entries)
-            self._audit_blocked_until.pop(guild.id, None)
-            return list(entries)
-
-    async def _find_audit_actor(
-        self,
-        guild,
-        action,
-        *,
-        target_id=None,
-        channel_id=None,
-    ):
-        if guild.me is None or not guild.me.guild_permissions.view_audit_log:
+    async def _wait_entry(self, guild, actions, *, target_id=None, channel_id=None):
+        if (
+            guild.me is None
+            or not guild.me.guild_permissions.view_audit_log
+            or not self.bot.intents.moderation
+        ):
             return None
 
-        now = discord.utils.utcnow()
-        cache_key = (guild.id, target_id or channel_id or 0, str(action))
-        cached_actor = self._audit_cache.get(cache_key)
-        if cached_actor and (now - cached_actor[0]).total_seconds() < 5:
-            return guild.get_member(cached_actor[1]) if cached_actor[1] else None
+        waiter = asyncio.Event()
+        waiters = self._audit_waiters.setdefault(guild.id, set())
+        waiters.add(waiter)
+        deadline = time.monotonic() + self.AUDIT_WAIT_SECONDS
+        try:
+            while True:
+                waiter.clear()
+                entry = self._match_entry(guild.id, actions, target_id, channel_id)
+                if entry is not None:
+                    return entry
+                try:
+                    await asyncio.wait_for(waiter.wait(), max(0, deadline - time.monotonic()))
+                except asyncio.TimeoutError:
+                    return None
+        finally:
+            waiters.discard(waiter)
 
-        entries = await self._get_audit_snapshot(guild)
-        for entry in entries:
-            if entry.action != action:
-                continue
-            if abs((now - entry.created_at).total_seconds()) > AUDIT_WINDOW_SECONDS:
-                continue
+    async def _recount_deletes(self, guild, target_id, channel_id):
+        """Discord somma le eliminazioni ravvicinate in una voce esistente, senza avvisare.
 
-            target_entry_id = self._object_id(entry.target)
-            if target_id is not None and target_entry_id not in (None, target_id):
-                continue
+        Solo se una voce simile e' recente vale la pena rileggere il conteggio.
+        """
+        key = (guild.id, target_id, channel_id)
+        if key not in self._delete_counts:
+            return None
+        async with self._recount_locks.setdefault(guild.id, asyncio.Lock()):
+            entry = self._match_entry(guild.id, {Action.message_delete}, target_id, channel_id)
+            if entry is not None:
+                return entry
+            now = time.monotonic()
+            known = self._delete_counts.get(key, {})
+            if all(now - seen > self.DELETE_RECOUNT_SECONDS for _count, seen in known.values()):
+                return None
+            try:
+                async for entry in guild.audit_logs(limit=10, action=Action.message_delete):
+                    old = known.get(entry.id)
+                    added = _entry_count(entry) - old[0] if old else 0
+                    if added > 0:
+                        self._store_entry(entry, added)
+            except discord.HTTPException:
+                return None
+            return self._match_entry(guild.id, {Action.message_delete}, target_id, channel_id)
 
-            if channel_id is not None:
-                extra_id = self._object_id(
-                    getattr(getattr(entry, "extra", None), "channel", None)
-                )
-                if channel_id not in (extra_id, target_entry_id):
-                    continue
-
-            actor_id = self._object_id(entry.user)
-            self._audit_cache[cache_key] = (now, actor_id)
+    @staticmethod
+    def _entry_user(entry):
+        if entry is None:
+            return None
+        if entry.user is not None:
             return entry.user
+        return discord.Object(id=entry.user_id) if entry.user_id else None
 
-        # Cache a miss briefly too. This prevents several listeners generated by
-        # one Discord action from all forcing another audit lookup immediately.
-        self._audit_cache[cache_key] = (now, None)
-        return None
+    async def _find_audit_actor(self, guild, action, *, target_id=None, channel_id=None):
+        entry = await self._wait_entry(guild, {action}, target_id=target_id, channel_id=channel_id)
+        if entry is None and action is Action.message_delete and target_id is not None:
+            entry = await self._recount_deletes(guild, target_id, channel_id)
+        return self._entry_user(entry)
+
+    async def _find_recent_audit_actor(self, guild, actions, *, target_id=None, channel_id=None):
+        entry = await self._wait_entry(guild, set(actions), target_id=target_id, channel_id=channel_id)
+        return self._entry_user(entry), entry.action if entry is not None else None
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member):
+        actor, action = await self._find_recent_audit_actor(
+            member.guild, (Action.ban, Action.kick, Action.member_prune), target_id=member.id
+        )
+        if action is Action.ban:
+            return  # Lo registra gia' on_member_ban.
+        await self._emit(
+            member.guild,
+            "Kick dal server" if actor else "Uscita dal server",
+            staffer=actor,
+            user=member,
+        )

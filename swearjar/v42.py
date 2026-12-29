@@ -1,5 +1,6 @@
 import re
-from typing import Optional, Sequence, Tuple
+from functools import lru_cache
+from typing import Dict, Optional, Sequence, Tuple
 
 from .v41 import SwearJar as BaseSwearJar
 
@@ -61,6 +62,20 @@ class SwearJar(BaseSwearJar):
         parolaccia (in uno dei due ordini), quindi non cerchiamo semplici
         sottostringhe dentro parole normali.
         """
+        pairs = cls._compact_pairs(tuple(deities), tuple(profanities))
+        for normalized in cls._normalization_variants(content):
+            for match in re.finditer(r"[a-z]+", normalized):
+                pair = pairs.get(cls._collapse_runs(match.group(0)))
+                if pair is not None:
+                    return pair
+        return None
+
+    @classmethod
+    @lru_cache(maxsize=32)
+    def _compact_pairs(
+        cls, deities: Tuple[str, ...], profanities: Tuple[str, ...]
+    ) -> Dict[str, Tuple[str, str]]:
+        """Tutte le forme attaccate possibili, calcolate una volta sola per dizionario."""
         safe_deities = cls._safe_deities(deities)
         expanded_profanities = cls._expanded_profanities(profanities)
 
@@ -76,16 +91,13 @@ class SwearJar(BaseSwearJar):
             if key:
                 profanity_keys.append((profanity, key))
 
-        for normalized in cls._normalization_variants(content):
-            for match in re.finditer(r"[a-z]+", normalized):
-                token = cls._collapse_runs(match.group(0))
-                if len(token) < 5:
-                    continue
-                for deity, deity_key in deity_keys:
-                    for profanity, profanity_key in profanity_keys:
-                        if token == deity_key + profanity_key or token == profanity_key + deity_key:
-                            return deity, profanity
-        return None
+        pairs: Dict[str, Tuple[str, str]] = {}
+        for deity, deity_key in deity_keys:
+            for profanity, profanity_key in profanity_keys:
+                for token in (deity_key + profanity_key, profanity_key + deity_key):
+                    if len(token) >= 5:
+                        pairs.setdefault(token, (deity, profanity))
+        return pairs
 
     @classmethod
     def _find_composed_violation(

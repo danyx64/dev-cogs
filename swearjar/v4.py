@@ -10,6 +10,7 @@ import discord
 from discord import app_commands
 from redbot.core import Config, commands
 from redbot.core.bot import Red
+from redbot.core.data_manager import cog_data_path
 from .admin_check import admin_only
 
 
@@ -105,9 +106,12 @@ class SwearJar(commands.Cog):
 
     def __init__(self, bot: Red):
         self.bot = bot
+        # I dizionari modificabili stanno nei dati del bot: la cartella del cog viene
+        # sostituita a ogni aggiornamento e le parole aggiunte andrebbero perse.
         self.base_path = Path(__file__).resolve().parent
-        self.deities_file = self.base_path / "divinita.txt"
-        self.profanities_file = self.base_path / "parolacce.txt"
+        data_path = cog_data_path(self)
+        self.deities_file = data_path / "divinita.txt"
+        self.profanities_file = data_path / "parolacce.txt"
 
         self.config = Config.get_conf(
             self,
@@ -127,11 +131,13 @@ class SwearJar(commands.Cog):
             blacklist_channels=[],
         )
         self.config.register_member(count=0)
+        self.config.register_global(bundled_words={})
 
         self._reply_locks: Dict[int, asyncio.Lock] = {}
         self._count_locks: Dict[Tuple[int, int], asyncio.Lock] = {}
 
     async def cog_load(self):
+        await self._prepare_dictionary_files()
         await self._sync_dictionary_files()
         await self._migrate_legacy_words()
         await self._migrate_legacy_channels()
@@ -157,6 +163,28 @@ class SwearJar(commands.Cog):
             return values or list(fallback)
         except OSError:
             return list(fallback)
+
+    async def _prepare_dictionary_files(self):
+        """Crea i dizionari la prima volta, poi aggiunge solo le parole nuove del cog."""
+        guilds = await self.config.all_guilds()
+        async with self.config.bundled_words() as bundled:
+            for key, path, defaults in (
+                ("deities", self.deities_file, DEFAULT_DEITIES),
+                ("profanities", self.profanities_file, DEFAULT_PROFANITIES),
+            ):
+                shipped = self._read_dictionary_file(self.base_path / path.name, defaults)
+                if path.exists():
+                    words = self._read_dictionary_file(path, defaults)
+                    known = bundled.get(key, shipped)
+                else:
+                    # La config dei server contiene gia' una copia delle parole in uso.
+                    words = [word for data in guilds.values() for word in data.get(key) or []]
+                    known = []
+                fresh = [word for word in shipped if word not in known]
+                merged = self._clean_file_values([*words, *fresh])
+                if not path.exists() or fresh:
+                    path.write_text("\n".join(merged) + "\n", encoding="utf-8")
+                bundled[key] = shipped
 
     async def _sync_dictionary_files(self):
         deities = self._read_dictionary_file(self.deities_file, DEFAULT_DEITIES)
@@ -199,6 +227,7 @@ class SwearJar(commands.Cog):
                 await conf.channel_mode.set("all")
 
     @staticmethod
+    @lru_cache(maxsize=4096)
     def _normalize(text: str) -> str:
         text = re.sub(r"https?://\S+|www\.\S+", " ", text, flags=re.IGNORECASE)
         text = unicodedata.normalize("NFKD", text.casefold())

@@ -17,6 +17,7 @@ class Quarantena(commands.Cog):
         self.config = Config.get_conf(self, identifier=918423735521, force_registration=True)
         self.config.register_guild(enabled=False, words=[], role_id=0, counter=0, isolated=[])
         self._locks = defaultdict(asyncio.Lock)
+        self._sweeping = set()
 
     @staticmethod
     def matches(text, words):
@@ -80,21 +81,26 @@ class Quarantena(commands.Cog):
 
     async def delete_history(self, member):
         guild = member.guild
-        for channel in [*guild.text_channels, *guild.threads]:
-            perms = channel.permissions_for(guild.me)
-            if not (perms.view_channel and perms.read_message_history and perms.manage_messages):
-                continue
-            try:
-                async for msg in channel.history(limit=None):
-                    if msg.author.id == member.id:
-                        try:
-                            await msg.delete()
-                        except discord.NotFound:
-                            pass
-                        except (discord.Forbidden, discord.HTTPException):
-                            LOG.warning("Errore cancellazione messaggio %s", msg.id)
-            except (discord.Forbidden, discord.HTTPException):
-                LOG.warning("Cronologia non accessibile in %s", channel.id)
+        key = (guild.id, member.id)
+        if key in self._sweeping:
+            return  # Una pulizia completa e' gia' in corso per questo membro.
+        self._sweeping.add(key)
+        try:
+            for channel in [*guild.text_channels, *guild.threads]:
+                perms = channel.permissions_for(guild.me)
+                if not (perms.view_channel and perms.read_message_history and perms.manage_messages):
+                    continue
+                try:
+                    # purge elimina i messaggi recenti a blocchi di 100 invece che uno alla volta.
+                    await channel.purge(
+                        limit=None,
+                        check=lambda msg: msg.author.id == member.id,
+                        reason="Quarantena",
+                    )
+                except (discord.Forbidden, discord.HTTPException):
+                    LOG.warning("Pulizia non completata in %s", channel.id)
+        finally:
+            self._sweeping.discard(key)
 
     async def check_message(self, message):
         if not message.guild or not isinstance(message.author, discord.Member):
@@ -150,7 +156,15 @@ class Quarantena(commands.Cog):
         if (before.nick, before.name, before.global_name) == (after.nick, after.name, after.global_name):
             return
         data = await self.config.guild(after.guild).all()
-        if data["enabled"] and self.name_matches(after, data["words"]):
+        if not data["enabled"]:
+            return
+        # Chi e' gia' isolato ha un nickname assegnato da noi: se si ricontrollasse anche lo
+        # username, ogni rinomina farebbe ripartire la quarantena all'infinito.
+        if any(role.id == data["role_id"] for role in after.roles):
+            found = after.nick is not None and self.matches(after.nick, data["words"])
+        else:
+            found = self.name_matches(after, data["words"])
+        if found:
             await self.isolate(after, "Nome o nickname vietato")
 
     @commands.group(name="quarantena", invoke_without_command=True)
